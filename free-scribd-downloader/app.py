@@ -4,7 +4,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,unquote,parse_qs,quote
 from manager import TransferManager,fixture_pdf,MAX_SIZE
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.3'
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.4'
 
 def make_server(manager, port=0):
     token=secrets.token_urlsafe(32)
@@ -46,7 +46,7 @@ def make_server(manager, port=0):
                 else:
                     if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('JSON required.')
                     v=json.loads(self.body(250000));
-                    if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False))
+                    if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False))
                     elif p=='/api/demo':result=manager.add([],v.get('formats',['pdf','docx','txt']),'Local samples',v.get('folder',''),True,local=('Local test document.pdf',fixture_pdf()))
                     elif p=='/api/action':result={'count':manager.action(v.get('action'),v.get('ids'),v.get('value'))}
                     elif p=='/api/settings':result=manager.update_settings(v)

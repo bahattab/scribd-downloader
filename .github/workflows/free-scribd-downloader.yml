@@ -46,6 +46,8 @@ jobs:
       - name: Observe anonymous Scribd public browser download controls
         continue-on-error: true
         run: python tests/scribd_browser_probe.py --report qa/scribd-browser-probe.json --har qa/scribd-browser-probe.har
+      - name: Verify real official-edition queue single and bulk (required)
+        run: python tests/official_mode_smoke.py --report qa/official-mode-smoke.json
       - name: Build portable and installer EXE
         run: python build_release.py
       - name: Inspect compiled Windows artifact using REA
@@ -128,12 +130,16 @@ jobs:
           probe=json.loads(Path("qa/live-smoke.json").read_text())
           assert probe["ok"] is True and probe['single']['ok'] is True and probe['bulk']['ok'] is True
           assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
+          official=json.loads(Path("qa/official-mode-smoke.json").read_text())
+          assert official["ok"] is True and official["single"]["count"]==1 and official["bulk"]["count"]==2
           scribd=probe["scribd_public_domain"]
           notes="# Free Scribd Downloader Windows release\n\nNative Windows x64 setup and portable ZIP. No Python installation needed. Unsigned installer; SHA-256 files provided. Source tests, frozen self-test, independent real HTTPS single and bulk downloads with each PDF/DOCX/TXT result verified, installed GUI and uninstall were required to pass.\n\n"
           notes+="Scribd public-domain probe: **"+scribd["status"]+"**. This app only downloads explicitly offered public files; no login/paywall bypass. Import permitted local documents if a Scribd page does not offer a downloadable file.\n"
+          notes+="\nNew: opt-in verified official publisher edition for two curated public-domain Scribd IDs. Actual single and bulk queue tests required, with PDF SHA-256 and DOCX/TXT text verification. Same legal work, different publisher edition; not the Scribd-uploaded file. Unknown IDs and changed PDF bytes are rejected.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
+          cp qa/official-mode-smoke.json release/
           cp qa/windows-install.json release/
           test ! -f qa/scribd-browser-probe.json || cp qa/scribd-browser-probe.json release/
           test ! -f qa/scribd-browser-rea.json || cp qa/scribd-browser-rea.json release/

@@ -1,3 +1,10 @@
+# 0.6.4
+
+- Opt-in curated alternative official publisher editions for two identified public-domain works, not the original Scribd uploads.
+- Show publisher, direct source link, differing page counts and verification status; pin the independently tested official PDF SHA-256.
+- Reject unknown IDs atomically and changed publisher files, without guessing sources.
+- Require real single and bulk queue verification and all three formats before release.
+
 # 0.6.3
 
 - Improve anonymous public document resolution: explicit file MIME/download attributes, localized Scribd document hosts and visible public download anchors.

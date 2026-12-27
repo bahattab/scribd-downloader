@@ -1,4 +1,4 @@
-# Free Scribd Downloader • 0.6.3
+# Free Scribd Downloader • 0.6.4
 
 **برنامج مستقلّ لإدارة تنزيل المستندات**، تطوير للإصدار 0.5.0 من مشروع [Free Scribd Downloader](https://github.com/bahattab/scribd-downloader). يستبدل واجهة تنزيل الدفعة الواحدة بلوحة إدارة تنزيلات دائمة، مستوحاة وظيفيًّا من qBittorrent، من دون الاعتماد عليه أو نسخ تصميمه حرفيًّا.
 
@@ -32,6 +32,17 @@
 
 لا يوجد في الإصدار الحاليّ بحث شامل داخل فهرس Scribd؛ البحث في جدول مهامّك محلّيّ. لا يُدّعى أنّ كلّ مستند Scribd يمكن تنزيله بلا حساب. لا توجد آليّة تورنت، أو رفع للملفّات، أو مشاركة P2P.
 
+## الطبعات الرسميّة البديلة (0.6.4)
+
+خيار اختياريّ عند إضافة الروابط: «تنزيل طبعة رسميّة مُتحقَّق منها من الناشر». يُظهِر عنوان العمل والناشر ورابط PDF وعدد صفحات النسختين قبل الإدراج؛ ويتحقّق من بصمة SHA-256 لنسخة الناشر التي اختُبرت ميدانيًّا. لا يَستبدل الملفّ دون موافقتك. يُرفَض الرابط المجهول أو الدفعة التي تحتوي عليه قبل إضافة أيّ مهمّة، ويُرفَض ملفّ الناشر إذا تغيّرت بصمته. تبقى هويّة المصدر وحالة التحقُّق ظاهرتين في تفاصيل المهمّة.
+
+| Scribd ID | العمل | المصدر الرسميّ | صفحات Scribd / المصدر |
+|---|---|---|---|
+| 202897220 | دستور الولايات المتحدة وتعديلاته | [Congress.gov](https://constitution.congress.gov/static/files/Literal_Print_of_Constitution_MCT_1.9.26.pdf) | 17 / 20 |
+| 310912574 | Luther v. Borden, 48 U.S. 1 (1849) | [Library of Congress](https://tile.loc.gov/storage-services/service/ll/usrep/usrep048/usrep048001/usrep048001.pdf) | 86 / 88 |
+
+الطبعات تخصّ العمل العامّ نفسه، وليست ملفّات Scribd المرفوعة ذاتها. صيغ DOCX وTXT مشتقّة نصّيًّا من PDF الرسميّ. لا يَعِد هذا المسار بدعم جميع مستندات Scribd. [اختبار ما قبل الدمج](https://github.com/bahattab/scribd-downloader/actions/runs/52107766474) نجح في طلب مستقلّ ودفعة متزامنة من ملفَّين، والتحقُّق من هوية النصّ والصيغ الثلاث. [دليل Scribd لفتح المستندات مجانًا](https://support.scribd.com/hc/en-us/articles/210134746-Making-your-documents-freely-available-on-Scribd) لا يضمن التنزيل دون حساب.
+
 ## الخصوصيّة والتشغيل
 
 المحرّك يستمع إلى `127.0.0.1` فقط، مع التحقّق من المصدر والرمز الداخليّ لطلبات التغيير. يُخزّن سجلّ التنزيلات والإعدادات والملفّات المُستورَدة في مجلّد بيانات محليّ مستقلّ عن v0.5.0؛ على Windows يكون `%LOCALAPPDATA%\FreeScribdDownloader-0.6`. حذف المهمّة يحذف نسخة الاستيراد الداخليّة ويحافظ على الملفّات المحفوظة. لا تُنشر الحالة إلى GitHub. لا تُدخِل روابط سرّيّة في قائمة قابلة للتصدير. لا تُعرِض هذا الخادم مباشرةً على الإنترنت.
@@ -52,6 +63,6 @@ python tests/browser_smoke.py --screenshots qa
 
 ## Engineering notes (English)
 
-The existing 0.5.0 repository was reviewed at commit `edd5ec3d7fe114e40246e77693d03964542950a5`. It provided a sequential desktop/web workflow, ephemeral jobs and PDF output. Version 0.6.3 is a self-contained successor with a Python scheduler and local browser-based desktop UI, preserving the project's Arabic filenames and safe duplicate handling. It deliberately uses explicit authorized download links rather than the earlier embed rendering worker. The app uses original branding and layout; the reference is [qBittorrent](https://github.com/qbittorrent/qBittorrent), not its BitTorrent engine or a replica of its interface.
+The existing 0.5.0 repository was reviewed at commit `edd5ec3d7fe114e40246e77693d03964542950a5`. It provided a sequential desktop/web workflow, ephemeral jobs and PDF output. Version 0.6.4 is a self-contained successor with a Python scheduler and local browser-based desktop UI, preserving the project's Arabic filenames and safe duplicate handling. It deliberately uses explicit authorized download links rather than the earlier embed rendering worker. The app uses original branding and layout; the reference is [qBittorrent](https://github.com/qbittorrent/qBittorrent), not its BitTorrent engine or a replica of its interface.
 
 Runtime: Python 3.10+, pypdf, python-docx; LibreOffice optional. PyInstaller is needed only for the Windows build script. Tests use original/generated fixtures, not protected content. The Windows release workflow gates publishing on a native executable self-test, browser smoke test, real HTTPS fixture download, and installed-app test. The Scribd public-domain probe records success or unavailability separately; an unavailable probe does not mean Scribd downloading succeeded.

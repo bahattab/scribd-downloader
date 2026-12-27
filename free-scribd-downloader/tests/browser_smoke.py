@@ -327,6 +327,27 @@ def run_test(args, scratch, out, report):
                     expect(page.locator("#rows tr")).to_have_count(5)
                     record("Arabic RTL and dark theme render and persist through reload")
 
+                    # Exercise the actual installed application's explicit alternate-edition UI.
+                    page.locator("#add").click()
+                    page.locator("#links").fill("https://www.scribd.com/document/202897220/The-Constitution-of-the-United-States-With-Amendments")
+                    page.locator("#useOfficial").check()
+                    expect(page.locator("#officialPreview")).to_contain_text("Congress.gov")
+                    expect(page.locator("#officialPreview a")).to_have_attribute("href", re.compile(r"https://constitution\.congress\.gov/"))
+                    page.locator("#authorized").check()
+                    page.locator("#addPaused").check()
+                    page.locator("#submitAdd").click()
+                    await_jobs(lambda js: len(js)==6 and any(j.get("sourceType")=="official" for j in js), "official edition enqueued")
+                    official=next(j for j in jobs() if j.get("sourceType")=="official")
+                    assert official["status"]=="Paused" and not official["identityVerified"] and not official["official"]["exactScribdFile"]
+                    page.locator(f"#rows tr[data-id='{official['id']}']").click()
+                    page.locator("[data-tab=general]").click()
+                    expect(page.locator("#detailBody")).to_contain_text("Congress.gov")
+                    expect(page.locator("#detailBody")).to_contain_text("constitution.congress.gov")
+                    expect(page.locator("[data-open=official]")).to_be_visible()
+                    page.screenshot(path=str(out / "05-official-edition.png"))
+                    page.locator("[data-action=remove]").first.click()
+                    await_jobs(lambda js: len(js)==5, "remove paused official QA job")
+                    record("Explicit official edition preview, provenance and queue metadata verified")
                     assert errors == [], f"Browser errors: {errors}"
                     record("No JavaScript or browser console errors before shutdown")
                     shutting_down[0] = True

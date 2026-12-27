@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy, json, os, threading, time, uuid, subprocess, sys
 from pathlib import Path
 from documents import *
+from official_sources import source_for, catalog, acquire_official
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -32,24 +33,30 @@ class TransferManager:
         event={'time':time.time(),'job':j['id'] if j else '', 'title':j['title'] if j else 'Manager','message':str(message)}
         self.logs.append(event);self.logs=self.logs[-300:]
         if j is not None:j['logs']=(j['logs']+[event])[-50:]
-    def add(self,urls,formats,category,folder,authorized,paused=False,local=None):
+    def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False):
         if authorized is not True:raise ValueError('Confirm permission to download or convert these files.')
         if not isinstance(formats,list) or not formats or any(f not in FORMATS for f in formats):raise ValueError('Choose PDF, DOCX, or TXT.')
         formats=list(dict.fromkeys(formats)); category=str(category).strip()[:45] or 'Uncategorized'
         dest=Path(folder or self.settings['folder']).expanduser().resolve(strict=True)
         if not dest.is_dir():raise ValueError('Select an existing save directory.')
+        if type(official) is not bool or (local and official):raise ValueError('Invalid source mode.')
         if local:
             sources=[local[0]]; title=safe_name(local[0]);kind=identify(local[1],filename=local[0])
         else:
             if not isinstance(urls,list) or not 1<=len(urls)<=100:raise ValueError('Enter 1–100 URLs per batch.')
             sources=list(dict.fromkeys(checked_url(x) for x in urls))
+        source_type='local' if local else 'official' if official else 'url'
+        # Validate the entire batch before modifying the queue.
+        specs={url:source_for(url) for url in sources} if official else {}
         created=[];duplicates=0
         with self.lock:
             if len(self.jobs)+len(sources)>1000:raise ValueError('Queue history capacity is 1,000; remove old records.')
             for url in sources:
-                if not local and any(j['source']==url and j['formats']==formats and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):duplicates+=1;continue
+                if not local and any((j.get('official',{}).get('id')==specs[url]['id'] if official else j['source']==url) and j['sourceType']==source_type and j['formats']==formats and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):duplicates+=1;continue
                 id=uuid.uuid4().hex; title=safe_name(url) if local else name_for_url(url)
-                j={'id':id,'source':url,'sourceType':'local' if local else 'url','title':title,'formats':formats,'category':category,'folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[], 'formatErrors':{},'logs':[],'retryAt':0}
+                j={'id':id,'source':url,'sourceType':source_type,'title':title,'formats':formats,'category':category,'folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[], 'formatErrors':{},'logs':[],'retryAt':0}
+                if official:
+                    j.update(title=specs[url]['title']+' - Official edition',official=specs[url],identityVerified=False)
                 if local:
                     j['kind']=kind;(self.uploads/id).write_bytes(local[1])
                 self.jobs.append(j);created.append(id);self.log(j,'Added to queue')
@@ -117,6 +124,10 @@ class TransferManager:
         try:
             if j['sourceType']=='local':
                 data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
+            elif j['sourceType']=='official':
+                data,kind,title,spec=acquire_official(j['source'],check,progress,self.settings['rate'])
+                update(official=spec,identityVerified=True)
+                with self.lock:self.log(j,'Verified official PDF (SHA-256): '+spec['publisher']);self.save()
             else:data,kind,title=self.acquirer(j['source'],check,progress,self.settings['rate'])
             update(title=title,status='Converting',progress=85,speed=0,bytes=len(data),total=len(data),kind=kind,formatErrors={})
             for i,fmt in enumerate(j['formats']):
@@ -130,7 +141,7 @@ class TransferManager:
                 except Exception as e:
                     with self.lock:j['formatErrors'][fmt]=str(e);self.log(j,f'{fmt.upper()}: {e}')
                 update(progress=85+round(14*(i+1)/len(j['formats'])))
-            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.'
+            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j['sourceType']=='official' else '')
         except Interrupted:status='Interrupted';message='Transfer stopped; resume restarts file acquisition.'
         except TemporaryFailure as e:
             message=str(e)
@@ -147,7 +158,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.3'}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.4','officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             j=next((j for j in self.jobs if j['id']==id),None)

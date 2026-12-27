@@ -1,3 +1,5 @@
-# Verification strategy — 0.6.3
+# Verification strategy — 0.6.4
 
 Source unit/integration tests and isolated loopback self-test must pass. The Windows Actions workflow builds executables, installs the setup silently, exercises the installed binary and runs Chromium UI smoke tests. Independent real HTTPS single and bulk queue tests verify output bytes and PDF/DOCX/TXT readers. Scribd public-domain single/bulk probes report availability separately; a successful download from a different host is not a Scribd success. A fresh anonymous Chromium context observes official visible Download controls and records only limited redacted first-party top-level navigation metadata, inspected using REA. No account, guessed endpoints, preview extraction or access-control bypass. The installer is unsigned.
+
+0.6.4: [Independent official-source preflight](https://github.com/bahattab/scribd-downloader/actions/runs/52107766474) passed: one independent and two concurrent HTTPS publisher PDF requests; expected page counts, identity text markers and PDF/DOCX/TXT validated. The curated mode pins the verified publisher PDFs, not Scribd upload bytes. The release is gated on a fresh integrated single and bulk queue test.
