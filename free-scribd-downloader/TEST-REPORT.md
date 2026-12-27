@@ -1,3 +1,7 @@
+# 0.6.14 verification scope
+
+In addition to the existing installed Windows and live-download checks, publication requires an installed GUI category combobox smoke test. It creates paused synthetic documents with English/Arabic categories, selects existing categories with mouse and keyboard, edits a category, changes both selected tasks in bulk, removes all tasks and restarts the engine to demonstrate history retention. No synthetic source is downloaded. Server unit tests verify validation, atomic rollback and persistence.
+
 # 0.6.13 verification scope
 
 Publication requires the existing installed Windows and live download checks, plus the native clipboard auto-open smoke. The latter uses the Windows OS clipboard and installed EXE with real authenticated loopback UI, exercises new copies, heterogeneous input, deduplication, unrelated text, deferred dialogs, manual draft preservation, opt-out/re-enable and persistence, and checks no download/preview occurs without the user's action. The UI is browser-rendered; the Windows foreground policy is not guaranteed.

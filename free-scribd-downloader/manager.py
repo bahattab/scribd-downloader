@@ -17,9 +17,15 @@ TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
 MAX_PODCAST_EPISODES=10_000
 MAX_PODCAST_SELECTION=100
 MAX_QUEUE_HISTORY=20_000
+MAX_CATEGORY_HISTORY=200
 PODCAST_PROVENANCE=('discoveryMethod','feedTruncated','matchedEpisodeSamples','showSource',
                     'episodeSource','directoryPublisher','episodeDateVerified','identityConfirmationRequired',
                     'nameSearchProvider','nameSearchSource','searchProvider','everandVerified','everandListed','catalogueStatus','directoryEpisodeDateVerified')
+
+def category_name(value):
+    if not isinstance(value,str) or len(value)>45 or any(ord(c)<32 for c in value):
+        raise ValueError('Enter a category of up to 45 characters.')
+    return value.strip() or 'Uncategorized'
 
 def existing_folder(value):
     try:
@@ -66,9 +72,15 @@ class TransferManager:
         self.home=Path(home);self.home.mkdir(parents=True,exist_ok=True);self.uploads=self.home/'imports';self.uploads.mkdir(exist_ok=True)
         self.file=self.home/'queue.json';self.lock=threading.RLock();self.running={};self.closed=False;self.acquirer=acquirer;self.logs=[];self.samples=[];self.podcast_previews={};self.podcast_searches={}
         default=Path(default_folder) if default_folder else Path.home()/'Downloads'/'Free Scribd Downloader'
-        self.settings={'folder':str(default),'workers':2,'rate':0,'retries':1,'theme':'light','language':'ar','globalPaused':False,'clipboardMonitor':True};self.jobs=[]
+        self.settings={'folder':str(default),'workers':2,'rate':0,'retries':1,'theme':'light','language':'ar','globalPaused':False,'clipboardMonitor':True,'categoryHistory':[]};self.jobs=[]
         if self.file.exists():
             saved=json.loads(self.file.read_text(encoding='utf-8'));self.settings.update(saved['settings']);self.jobs=saved['jobs']
+        # Migrate the previous queue into a bounded persistent category history.
+        previous=self.settings.get('categoryHistory')
+        self.settings['categoryHistory']=[]
+        for value in (previous if isinstance(previous,list) else [])+ [j.get('category') for j in self.jobs]:
+            if isinstance(value,str) and len(value)<=45 and not any(ord(c)<32 for c in value):
+                self.remember_category(value)
         effective,preferred=initial_folder(self.settings.get('preferredFolder',self.settings['folder']),default,self.home)
         self.settings['folder']=effective
         if preferred and preferred!=effective:self.settings['preferredFolder']=preferred
@@ -85,6 +97,11 @@ class TransferManager:
     def remember_folder(self,dest):
         self.settings={**self.settings,'folder':dest}
         self.settings.pop('preferredFolder',None)
+    def remember_category(self,value):
+        name=category_name(value)
+        if name=='Uncategorized':return
+        history=[v for v in self.settings['categoryHistory'] if v!=name]
+        self.settings={**self.settings,'categoryHistory':(history+[name])[-MAX_CATEGORY_HISTORY:]}
     def duplicate_document(self,source,source_type,formats,spec=None,excluded=None):
         return any(j['id']!=excluded and j['sourceType']==source_type
                    and (j.get('official',{}).get('id')==spec['id'] if source_type=='official' else j['source']==source)
@@ -94,7 +111,7 @@ class TransferManager:
     def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False):
         if authorized is not True:raise ValueError('Confirm permission to download or convert these files.')
         if not isinstance(formats,list) or not formats or any(f not in FORMATS for f in formats):raise ValueError('Choose PDF, DOCX, or TXT.')
-        formats=list(dict.fromkeys(formats)); category=str(category).strip()[:45] or 'Uncategorized'
+        formats=list(dict.fromkeys(formats)); category=category_name(category)
         if type(official) is not bool or (local and official):raise ValueError('Invalid source mode.')
         if local:
             sources=[local[0]]; title=safe_name(local[0]);kind=identify(local[1],filename=local[0])
@@ -126,7 +143,7 @@ class TransferManager:
                         if local:
                             path=self.uploads/j['id'];imports.append(path);path.write_bytes(local[1])
                         self.log(j,'Added to queue')
-                    self.remember_folder(dest);self.save()
+                    self.remember_folder(dest);self.remember_category(category);self.save()
                 except BaseException:
                     del self.jobs[start:];self.logs=old_logs;self.settings=old_settings
                     for path in imports:
@@ -236,7 +253,7 @@ class TransferManager:
                 try:
                     self.logs=list(old_logs)
                     for j in staged:self.log(j,'Added public RSS enclosure to queue')
-                    self.remember_folder(dest);self.save()
+                    self.remember_folder(dest);self.remember_category('Podcasts');self.save()
                 except BaseException:
                     del self.jobs[start:];self.logs=old_logs;self.settings=old_settings
                     raise
@@ -256,8 +273,7 @@ class TransferManager:
                 job.update(title=safe_name(title),customTitle=True)
             if 'category' in values and values['category']!=job['category']:
                 category=values['category']
-                if not isinstance(category,str) or len(category)>45 or any(ord(c)<32 for c in category):raise ValueError('Enter a category of up to 45 characters.')
-                job['category']=category.strip() or 'Uncategorized'
+                job['category']=category_name(category)
             if 'source' in values and values['source']!=job['source']:
                 if source_type not in {'url','official'}:raise ValueError('This source link is read-only.')
                 if not isinstance(values['source'],str):raise ValueError('Enter a valid source URL.')
@@ -295,6 +311,7 @@ class TransferManager:
                     self.jobs[index]=job;self.logs=list(old_logs)
                     self.log(job,'Transfer updated' if material else 'Transfer metadata updated')
                     if job['folder']!=original['folder']:self.remember_folder(job['folder'])
+                    if job['category']!=original['category']:self.remember_category(job['category'])
                     self.save()
                 except BaseException:
                     self.jobs[index]=original;self.logs=old_logs;self.settings=old_settings
@@ -329,6 +346,18 @@ class TransferManager:
             else:
                 if not isinstance(ids,list):raise ValueError('Select transfers.');
                 wanted=set(ids);targets=[j for j in self.jobs if j['id'] in wanted]
+            if action=='category':
+                name=category_name(value)
+                if not targets:return 0
+                old_settings=self.settings;old_categories=[(j,j['category']) for j in targets]
+                try:
+                    for j in targets:j['category']=name
+                    self.remember_category(name);self.save()
+                except BaseException:
+                    for j,old in old_categories:j['category']=old
+                    self.settings=old_settings
+                    raise
+                return len(targets)
             if action=='remove':
                 removable=[j for j in targets if j['id'] not in self.running]
                 removed={j['id'] for j in removable}
@@ -356,7 +385,6 @@ class TransferManager:
                     self.log(j,'User confirmed publication identity; official PDF will be independently checked');count+=1
                 elif action=='priority':
                     j['priority']=max(-10,min(10,j['priority']+int(value)));count+=1
-                elif action=='category':j['category']=str(value)[:45].strip() or 'Uncategorized';count+=1
             if action not in ('pause','cancel','resume','retry','priority','category','remove','confirmOfficial'):raise ValueError('Unknown action.')
             self.save();return count
     def loop(self):
@@ -426,7 +454,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.13','officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.14','officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             j=next((j for j in self.jobs if j['id']==id),None)

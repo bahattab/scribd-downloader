@@ -43,6 +43,36 @@ class TransferEditingTests(unittest.TestCase):
     def settings_folder(self):
         return self.manager.snapshot()["settings"]["folder"]
 
+    def test_category_history_creation_edit_bulk_and_restart(self):
+        a=self.add(["https://example.org/one.pdf"])[0]
+        b=self.manager.add(["https://example.org/two.pdf"],["pdf"],"بحث ميداني",str(self.default),True,True)["ids"][0]
+        self.assertEqual(self.manager.snapshot()["settings"]["categoryHistory"],["Research","بحث ميداني"])
+        self.manager.edit_job({"id":a,"category":"New category"})
+        self.manager.action("category",[a,b],"Research")
+        self.assertEqual(self.manager.snapshot()["settings"]["categoryHistory"],["بحث ميداني","New category","Research"])
+        self.assertEqual(self.job(a)["category"],"Research")
+        self.assertEqual(self.job(b)["category"],"Research")
+        self.manager.action("remove",[a,b])
+        self.manager.close()
+        self.manager=self.create_manager()
+        self.assertEqual(self.manager.snapshot()["jobs"],[])
+        self.assertEqual(self.manager.snapshot()["settings"]["categoryHistory"],["بحث ميداني","New category","Research"])
+
+    def test_category_history_rolls_back_and_validates(self):
+        a=self.add(["https://example.org/one.pdf"])[0]
+        baseline=self.manager.snapshot()["settings"]["categoryHistory"]
+        with patch.object(self.manager,"save",side_effect=OSError("disk failure")):
+            with self.assertRaises(OSError):
+                self.manager.action("category",[a],"Do not save")
+            with self.assertRaises(OSError):
+                self.manager.edit_job({"id":a,"category":"Do not save"})
+        self.assertEqual(self.job(a)["category"],"Research")
+        self.assertEqual(self.manager.snapshot()["settings"]["categoryHistory"],baseline)
+        with self.assertRaises(ValueError):
+            self.manager.action("category",[a],"bad\ncategory")
+        self.manager.action("category",[],"Unused choice")
+        self.assertEqual(self.manager.snapshot()["settings"]["categoryHistory"],baseline)
+
     def test_document_folder_persists_only_when_a_job_is_created(self):
         self.add(["https://example.org/one.pdf"], self.other)
         self.assertEqual(self.settings_folder(), str(self.other))

@@ -1,3 +1,9 @@
+# 0.6.14
+
+- Editable category combobox in Add, Edit, and bulk category dialog, with visible disclosure, text filtering, arrow/Enter/Escape keyboard controls and Arabic/RTL support.
+- Remember up to 200 successfully used category names locally, even after deleting transfers; include all currently used categories as well. Save changes atomically and retain existing queue semantics.
+- Require installed GUI category creation, mouse/keyboard selection, bulk reassignment and history persistence smoke test before publication.
+
 # 0.6.13
 
 - Windows native clipboard change detection while the application UI is open; recognizable document and podcast links automatically open the corresponding review dialog, without auto-submission or network acquisition.
