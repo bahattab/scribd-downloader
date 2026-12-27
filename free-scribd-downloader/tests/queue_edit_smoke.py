@@ -545,7 +545,7 @@ def main():
         clipboard_backup = backup_native_clipboard()
         clipboard_preserved = True
         with tempfile.TemporaryDirectory(prefix="fsd-queue-edit-") as temp:
-            run_test(args, Path(temp), screenshots, report)
+            run_test(args, Path(temp).resolve(), screenshots, report)
         report["status"] = "passed"
     except BaseException:
         report["failure"] = traceback.format_exc()

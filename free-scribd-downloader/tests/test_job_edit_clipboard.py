@@ -17,7 +17,7 @@ from manager import TransferManager, fixture_pdf
 class TransferEditingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()  # Windows may expose a short 8.3 temporary path.
         self.default = self.root / "default"
         self.other = self.root / "chosen"
         self.third = self.root / "third"
