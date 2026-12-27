@@ -546,6 +546,59 @@ def run_test(args, scratch, out, report):
                                             "selected": 1, "queued_paused": True, "acquisition_attempts": 0}
                     record("Installed UI previews public RSS, selects one specific episode, displays provenance, and queues it paused")
 
+                    # Dynamic Everand show that is not a curated ID: all-episode
+                    # action must target the publisher's whole public archive,
+                    # regardless of current search or page. Pause all to avoid
+                    # repeating the complete archive download in everand_live.py.
+                    dynamic_show = "https://www.everand.com/podcast-show/679038712/The-Kids-of-Rutherford-County"
+                    page.locator("#podcast").click()
+                    expect(page.locator("#podcastDialog")).to_be_visible()
+                    page.locator("#podcastUrl").fill(dynamic_show)
+                    with page.expect_response(lambda r: r.url == url + "/api/podcast-preview" and
+                                              r.request.method == "POST", timeout=120_000) as resp:
+                        page.locator("#podcastPreviewBtn").click()
+                    assert resp.value.status == 200, resp.value.json()
+                    dynamic_preview = resp.value.json()
+                    assert pod_norm(dynamic_preview["title"]) == "the kids of rutherford county"
+                    assert pod_norm(dynamic_preview["publisher"]) == "serial productions the new york times"
+                    all_count = dynamic_preview.get("bulkTotal", dynamic_preview["total"])
+                    assert all_count > 0 and len(dynamic_preview["episodes"]) >= all_count
+                    expect(page.locator("#podcastResults")).to_be_visible()
+                    expect(page.locator("#podFeedLink")).to_have_attribute("href", dynamic_preview["feed"])
+                    page.locator("#podFilter").fill("qa-no-matching-episode-zzxxyy")
+                    expect(page.locator("#podEpisodeList [data-episode]")).to_have_count(0)
+                    page.locator("#podcastAuthorized").check()
+                    page.locator("#podcastPaused").check()
+                    candidate_confirmation = dynamic_preview.get("identityConfirmationRequired") is True
+                    if candidate_confirmation:
+                        expect(page.locator("#podIdentityConfirmation")).to_be_visible()
+                        expect(page.locator("#podcastSubmitAll")).to_be_disabled()
+                        page.locator("#podcastIdentityConfirmed").check()
+                    page.screenshot(path=str(out / "12-podcast-all-preview.png"))
+                    page.locator("#podcastSubmitAll").click()
+                    expect(page.locator("#podcastDialog")).not_to_be_visible(timeout=30_000)
+                    current = await_jobs(lambda js: len(js) == 5 + all_count and
+                                         sum(j["sourceType"] == "podcast" for j in js) == all_count,
+                                         "all eligible podcast episodes enqueued")
+                    batch = [j for j in current if j["sourceType"] == "podcast"]
+                    assert all(j["status"] == "Paused" and j["attempt"] == 0 and not j["outputs"]
+                               and j["podcast"]["feed"] == dynamic_preview["feed"] for j in batch)
+                    assert len({j["podcast"]["guid"] for j in batch}) == all_count
+                    if candidate_confirmation:
+                        assert all(j["podcast"].get("identityConfirmed") is True for j in batch)
+                    page.locator("#formatNav [data-key=mp3]").click()
+                    expect(page.locator("#selectAll")).to_be_visible()
+                    page.locator("#selectAll").check()
+                    page.screenshot(path=str(out / "13-podcast-all-queue.png"))
+                    page.locator("[data-action=remove]").first.click()
+                    await_jobs(lambda js: len(js) == 5, "remove paused all-feed QA jobs")
+                    page.locator("#statusNav [data-key=all]").click()
+                    report["podcast_all_ui"] = {"verified":True,"source":dynamic_show,
+                         "show":dynamic_preview["title"],"publisher":dynamic_preview["publisher"],
+                         "feed":dynamic_preview["feed"],"queued":all_count,"attempts":0,
+                         "queue_ignored_search_filter":True,"candidate_confirmation":candidate_confirmation}
+                    record("Installed UI dynamically resolves an uncatalogued Everand show and queues its full eligible public RSS with one action")
+
                     assert errors == [], f"Browser errors: {errors}"
                     record("No JavaScript or browser console errors before shutdown")
                     shutting_down[0] = True

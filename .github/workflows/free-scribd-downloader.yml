@@ -52,6 +52,8 @@ jobs:
         run: python tests/discovery_live.py --report qa/discovery-live.json --har qa/discovery-live.har
       - name: Verify real public media single, bulk and local images (required)
         run: python tests/media_live.py --report qa/media-live.json
+      - name: Verify uncatalogued Everand public RSS and complete-archive download (required)
+        run: python tests/everand_live.py --report qa/everand-live.json --har qa/everand-live.har
       - name: Build portable and installer EXE
         run: python build_release.py
       - name: Inspect compiled Windows artifact using REA
@@ -72,6 +74,12 @@ jobs:
         run: |
           $capture = (Resolve-Path qa/discovery-live.har).Path
           & npx --yes rea-agents@6.7.0 inspect-web-network-capture $capture har --format json | Out-File -Encoding utf8 qa/discovery-rea.json
+      - name: Inspect dynamic Everand response observations with REA
+        continue-on-error: true
+        run: |
+          $capture = (Resolve-Path qa/everand-live.har).Path
+          & npx --yes rea-agents@6.7.0 inspect-web-network-capture $capture har --format json | Out-File -Encoding utf8 qa/everand-rea.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify installer, installation, installed GUI and uninstall
         run: |
           $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
@@ -145,17 +153,25 @@ jobs:
           assert dynamic["ok"] is True and all(dynamic[k]["ok"] is True for k in ("single","bulk","negative"))
           media=json.loads(Path("qa/media-live.json").read_text())
           assert media["ok"] is True and media["podcasts"]["single"]["ok"] and media["podcasts"]["bulk"]["ok"] and media["images"]["ok"]
+          everand=json.loads(Path("qa/everand-live.json").read_text())
+          assert everand["ok"] is True and everand["dynamicShowsResolved"]>=2 and everand["dynamicEpisodesResolved"]>=1
+          assert any(x["ok"] and x.get("mode")=="complete eligible archive" and len(x.get("downloaded",[]))==x.get("all_queued") for x in everand["shows"])
+          assert json.loads(Path("qa/browser/browser-smoke.json").read_text())["podcast_all_ui"]["verified"] is True
           scribd=probe["scribd_public_domain"]
           notes="# Free Scribd Downloader Windows release\n\nNative Windows x64 setup and portable ZIP. No Python installation needed. Unsigned installer; SHA-256 files provided. Source tests, frozen self-test, independent real HTTPS single and bulk downloads with each PDF/DOCX/TXT result verified, installed GUI and uninstall were required to pass.\n\n"
           notes+="Scribd public-domain probe: **"+scribd["status"]+"**. This app only downloads explicitly offered public files; no login/paywall bypass. Import permitted local documents if a Scribd page does not offer a downloadable file.\n"
           notes+="\nNew: dynamic public official-edition search, not limited to curated IDs. Real single and bulk downloads of uncatalogued arXiv and PLOS publications, verified PDF identifier/title/author and DOCX/TXT. User confirmation is required when the source identity cannot be corroborated; negative tests prevent saving summary or editable-URL mismatches. Title search suggestions are not verified matches. Exact Scribd-uploaded bytes remain unverified. Catalog coverage is limited.\n"
           notes+="\nNew media: official public MP3 RSS enclosures, single and bulk podcast queue; TED Talks Daily Everand examples mapped to the publisher feed, arbitrary official RSS URLs accepted; local authorized PNG/JPEG to image-only PDF; SlideShare public references and canonical Scribd embed links. No private player, preview scraping, unauthorized file or subscription bypass. Public podcast archives may be incomplete. See media-live.json for actual results and exact historical episode availability.\n"
+          notes+="\n0.6.7: dynamic Everand show and episode discovery via public page and publisher RSS corroboration, including a whole available limited-series archive downloaded in the live test, large paused queue persistence and duplicate blocking. The all-episode action covers only eligible public MP3 enclosures in the current feed, not subscriber-only episodes or music. When public catalogue metadata is missing, a unique directory/RSS candidate requires separate explicit identity confirmation; conflicting or ambiguous matches fail closed. See everand-live.json, everand-rea.json and browser-smoke.json.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
           cp qa/official-mode-smoke.json release/
           cp qa/discovery-live.json release/
           cp qa/media-live.json release/
+          cp qa/everand-live.json release/
+          cp free-scribd-downloader/tests/evidence/everand-catalogue-live.json release/
+          test ! -f qa/everand-rea.json || cp qa/everand-rea.json release/
           test ! -f qa/discovery-rea.json || cp qa/discovery-rea.json release/
           cp qa/windows-install.json release/
           test ! -f qa/scribd-browser-probe.json || cp qa/scribd-browser-probe.json release/

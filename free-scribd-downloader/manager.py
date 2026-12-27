@@ -2,13 +2,35 @@
 from __future__ import annotations
 import copy, json, os, threading, time, uuid, subprocess, sys
 from pathlib import Path
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from documents import *
 from official_sources import request_for, catalog, acquire_official
 from discovery import DiscoveryUnavailable
-from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES
+from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES, norm as podcast_norm
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
+# A full podcast feed can contain up to 10,000 supported MP3 enclosures.
+MAX_PODCAST_EPISODES=10_000
+MAX_PODCAST_SELECTION=100
+MAX_QUEUE_HISTORY=20_000
+PODCAST_PROVENANCE=('discoveryMethod','feedTruncated','matchedEpisodeSamples','showSource',
+                    'episodeSource','directoryPublisher','episodeDateVerified','identityConfirmationRequired')
+
+def podcast_alias_key(spec):
+    # A publisher can expose the same show under different public RSS URLs.
+    # Across feeds, a shared GUID alone is insufficient. Require the episode
+    # title and a successfully parsed publication date as well.
+    guid=spec.get('guid')
+    title=podcast_norm(str(spec.get('title') or ''))
+    if not guid or not title:return None
+    try:
+        dt=parsedate_to_datetime(spec.get('date') or '')
+        published=(dt.astimezone(timezone.utc) if dt.tzinfo else dt).date().isoformat()
+    except (TypeError,ValueError,OverflowError):
+        return None
+    return guid,title,published
 
 def fixture_pdf():
     stream=b'BT /F1 21 Tf 60 740 Td (Free Scribd Downloader - Local test document) Tj 0 -35 Td /F1 12 Tf (Original sample content. No external source.) Tj ET'
@@ -52,7 +74,7 @@ class TransferManager:
         specs={url:request_for(url) for url in sources} if official else {}
         created=[];duplicates=0
         with self.lock:
-            if len(self.jobs)+len(sources)>1000:raise ValueError('Queue history capacity is 1,000; remove old records.')
+            if len(self.jobs)+len(sources)>MAX_QUEUE_HISTORY:raise ValueError('Queue history capacity is 20,000; remove old records.')
             for url in sources:
                 if not local and any((j.get('official',{}).get('id')==specs[url]['id'] if official else j['source']==url) and j['sourceType']==source_type and j['formats']==formats and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):duplicates+=1;continue
                 id=uuid.uuid4().hex; title=safe_name(url) if local else name_for_url(url)
@@ -66,36 +88,89 @@ class TransferManager:
         return {'ids':created,'duplicates':duplicates}
     def preview_podcasts(self,url):
         result=list_feed(url);ticket=uuid.uuid4().hex
+        # The discovery layer validates publisher-declared public MP3 enclosures.
+        # Do not offer explicitly music-focused items even in manual selection.
+        episodes=[ep for ep in result['episodes'] if ep.get('bulkEligible') is not False and ep.get('music') is not True]
+        excluded=int(result.get('excludedMusic',0))+len(result['episodes'])-len(episodes)
+        if not episodes:raise Unavailable('No eligible public spoken-word MP3 enclosures are available.')
+        if len(episodes)>MAX_PODCAST_EPISODES:raise ValueError('Podcast feed exceeds the 10,000-episode limit.')
+        result={**result,'episodes':episodes,'excludedMusic':excluded}
+        known_bytes=sum(ep['length'] for ep in episodes if ep['length']>0)
+        unknown_sizes=sum(ep['length']<=0 for ep in episodes)
         with self.lock:
             now=time.monotonic()
             self.podcast_previews={k:v for k,v in self.podcast_previews.items() if v[0]>now}
             while len(self.podcast_previews)>=3:self.podcast_previews.pop(next(iter(self.podcast_previews)))
             self.podcast_previews[ticket]=(now+900,result)
-        return {**{k:result[k] for k in ('title','publisher','feed','mappingNote')},'ticket':ticket,'total':len(result['episodes']),
-                'episodes':[{'index':i,**{k:ep[k] for k in ('title','date','length')}} for i,ep in enumerate(result['episodes'])]}
-    def add_podcasts(self,ticket,indices,folder,authorized,paused=False):
+        return {**{k:result[k] for k in ('title','publisher','feed','mappingNote','excludedMusic')},
+                **{k:result[k] for k in PODCAST_PROVENANCE if k in result},
+                'ticket':ticket,'total':len(episodes),'bulkTotal':len(episodes),'knownBytes':known_bytes,'unknownSizes':unknown_sizes,
+                'episodes':[{'index':i,'bulkEligible':True,**{k:ep[k] for k in ('title','date','length')}} for i,ep in enumerate(episodes)]}
+    def add_podcasts(self,ticket,indices,folder,authorized,paused=False,*,all_episodes=False,identity_confirmed=False):
         if authorized is not True:raise ValueError('Confirm that these are authorized public spoken-word podcast downloads.')
-        if not isinstance(ticket,str) or not isinstance(indices,list) or not 1<=len(indices)<=100 or any(type(i) is not int for i in indices):
+        if type(identity_confirmed) is not bool:raise ValueError('Invalid podcast identity confirmation.')
+        if type(all_episodes) is not bool or (all_episodes and indices is not None):
+            raise ValueError('Choose all episodes or selected episodes, not both.')
+        if not isinstance(ticket,str) or (not all_episodes and
+                (not isinstance(indices,list) or not 1<=len(indices)<=MAX_PODCAST_SELECTION or any(type(i) is not int for i in indices))):
             raise ValueError('Select 1–100 podcast episodes.')
         dest=Path(folder or self.settings['folder']).expanduser().resolve(strict=True)
         if not dest.is_dir():raise ValueError('Select an existing save directory.')
         with self.lock:
             cached=self.podcast_previews.get(ticket)
             if not cached or cached[0]<=time.monotonic():raise ValueError('RSS preview expired. Refresh it before adding episodes.')
-            result=cached[1];indices=list(dict.fromkeys(indices))
-            if any(i<0 or i>=len(result['episodes']) for i in indices):raise ValueError('Invalid episode selection.')
-            if len(self.jobs)+len(indices)>1000:raise ValueError('Queue history capacity is 1,000; remove old records.')
-            created=[];duplicates=0
+            result=cached[1];episodes=result['episodes']
+            identity_required=result.get('identityConfirmationRequired') is True
+            if identity_required and identity_confirmed is not True:
+                raise ValueError('Confirm the displayed podcast candidate identity before adding episodes.')
+            if all_episodes:
+                if not 1<=len(episodes)<=MAX_PODCAST_EPISODES:raise ValueError('Podcast feed exceeds the 10,000-episode limit.')
+                indices=range(len(episodes))
+            else:
+                indices=list(dict.fromkeys(indices))
+                if any(i<0 or i>=len(episodes) for i in indices):raise ValueError('Invalid episode selection.')
+            # Index existing jobs and stage the full addition in one transaction.
+            # Duplicate entries do not consume capacity or create redundant downloads.
+            guids=set();urls=set();alias_keys=set();alias_urls=set()
+            show=podcast_norm(str(result['title'] or ''));publisher=podcast_norm(str(result['publisher'] or ''))
+            for j in self.jobs:
+                if j['sourceType']!='podcast' or j['status'] in {'Failed','Unavailable','Cancelled','Partial'}:continue
+                spec=j.get('podcast',{})
+                if spec.get('feed')==result['feed']:
+                    if spec.get('guid'):guids.add(spec['guid'])
+                    if spec.get('url'):urls.add(spec['url'])
+                elif (show and publisher and podcast_norm(str(spec.get('show') or ''))==show
+                      and podcast_norm(str(spec.get('publisher') or ''))==publisher):
+                    key=podcast_alias_key(spec)
+                    if key:alias_keys.add(key)
+                    if spec.get('url'):alias_urls.add(spec['url'])
+            staged=[];duplicates=0
             for i in indices:
-                ep=result['episodes'][i]
-                if any(j['sourceType']=='podcast' and j.get('podcast',{}).get('feed')==result['feed'] and j['podcast'].get('guid')==ep['guid'] and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):
+                ep=episodes[i]
+                if ep.get('bulkEligible') is False or ep.get('music') is True:
+                    raise ValueError('Episode is not eligible for public spoken-word downloads.')
+                if (ep['guid'] in guids or ep['url'] in urls or ep['url'] in alias_urls
+                        or (alias_keys and podcast_alias_key(ep) in alias_keys)):
                     duplicates+=1;continue
+                guids.add(ep['guid']);urls.add(ep['url'])
                 id=uuid.uuid4().hex
                 spec={**ep,'feed':result['feed'],'publisher':result['publisher'],'show':result['title'],'mappingNote':result['mappingNote']}
+                spec.update({k:result[k] for k in PODCAST_PROVENANCE if k in result})
+                if identity_required:spec['identityConfirmed']=True
                 j={'id':id,'source':result['source'],'sourceType':'podcast','title':safe_name(ep['title']),'formats':['mp3'],'category':'Podcasts','folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':ep['length'],'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[],'formatErrors':{},'logs':[],'retryAt':0,'podcast':spec}
-                self.jobs.append(j);created.append(id);self.log(j,'Added public RSS enclosure to queue')
-            self.save()
-        return {'ids':created,'duplicates':duplicates}
+                staged.append(j)
+            if len(self.jobs)+len(staged)>MAX_QUEUE_HISTORY:raise ValueError('Queue history capacity is 20,000; remove old records.')
+            if staged:
+                start=len(self.jobs);old_logs=self.logs
+                self.jobs.extend(staged)
+                try:
+                    self.logs=list(old_logs)
+                    for j in staged:self.log(j,'Added public RSS enclosure to queue')
+                    self.save()
+                except BaseException:
+                    del self.jobs[start:];self.logs=old_logs
+                    raise
+        return {'ids':[j['id'] for j in staged],'duplicates':duplicates}
     def update_settings(self,values):
         with self.lock:
             option=copy.deepcopy(self.settings)
@@ -120,6 +195,13 @@ class TransferManager:
             else:
                 if not isinstance(ids,list):raise ValueError('Select transfers.');
                 wanted=set(ids);targets=[j for j in self.jobs if j['id'] in wanted]
+            if action=='remove':
+                removable=[j for j in targets if j['id'] not in self.running]
+                removed={j['id'] for j in removable}
+                self.jobs[:]=[j for j in self.jobs if j['id'] not in removed]
+                for j in removable:
+                    (self.uploads/j['id']).unlink(missing_ok=True);self.log(None,'Removed '+j['title']+' from queue (saved files kept)')
+                self.save();return len(removable)
             count=0
             for j in targets:
                 st=j['status'];id=j['id']
@@ -141,8 +223,6 @@ class TransferManager:
                 elif action=='priority':
                     j['priority']=max(-10,min(10,j['priority']+int(value)));count+=1
                 elif action=='category':j['category']=str(value)[:45].strip() or 'Uncategorized';count+=1
-                elif action=='remove' and id not in self.running:
-                    self.jobs.remove(j);(self.uploads/id).unlink(missing_ok=True);self.log(None,'Removed '+j['title']+' from queue (saved files kept)');count+=1
             if action not in ('pause','cancel','resume','retry','priority','category','remove','confirmOfficial'):raise ValueError('Unknown action.')
             self.save();return count
     def loop(self):
@@ -211,7 +291,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.6','officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.7','officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             j=next((j for j in self.jobs if j['id']==id),None)

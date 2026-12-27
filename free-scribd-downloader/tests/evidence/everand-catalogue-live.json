@@ -1,0 +1,150 @@
+{
+  "observedAt": "2026-12-27T18:06:33.508024+00:00",
+  "environment": "Linux development environment with managed anonymous public HTTPS transport; same RSS resolver and TransferManager, before Windows candidate-confirmation fallback was added. No protected player, credentials or private endpoints.",
+  "ok": true,
+  "shows": [
+    {
+      "source": "https://www.everand.com/podcast-show/679038712/The-Kids-of-Rutherford-County",
+      "ok": true,
+      "show": "The Kids of Rutherford County",
+      "publisher": "Serial Productions & The New York Times",
+      "feed": "https://feeds.simplecast.com/Kr7O_C5R",
+      "total": 2,
+      "bulkTotal": 2,
+      "discoveryMethod": "everand-public-metadata+apple-directory+rss",
+      "mappingNote": "Matched public Everand catalogue title and publisher RSS; 2 distinct catalogue episode title/date matches.",
+      "all_queued": 2,
+      "deduplicated": 2,
+      "persisted_paused": true,
+      "downloaded": [
+        {
+          "title": "Episode 1: The Egregious Video",
+          "date": "Thu, 26 Oct 2023 10:00:00 +0000",
+          "feed": "https://feeds.simplecast.com/Kr7O_C5R",
+          "bytes": 29600391,
+          "duration_seconds": 1850.02,
+          "sha256": "1cade3d7ba9e065f36fd2926be7727362b43e62a6ecdb4012c8d3b563673f48a",
+          "verified": true
+        },
+        {
+          "title": "Trailer",
+          "date": "Thu, 19 Oct 2023 00:00:00 +0000",
+          "feed": "https://feeds.simplecast.com/Kr7O_C5R",
+          "bytes": 2420763,
+          "duration_seconds": 151.29,
+          "sha256": "5fe125310dfa57a652025b5de9d53ce0abd9efe0853ad3abd3ddfc7597086657",
+          "verified": true
+        }
+      ],
+      "mode": "complete eligible archive"
+    },
+    {
+      "source": "https://www.everand.com/podcast-show/414107545/Planet-Money",
+      "ok": true,
+      "show": "Planet Money",
+      "publisher": "NPR",
+      "feed": "https://feeds.npr.org/510289/podcast.xml",
+      "total": 354,
+      "bulkTotal": 354,
+      "discoveryMethod": "everand-public-metadata+apple-directory+rss",
+      "mappingNote": "Matched public Everand catalogue title and publisher RSS; 10 distinct catalogue episode title/date matches.",
+      "all_queued": 354,
+      "deduplicated": 354,
+      "persisted_paused": true,
+      "downloaded": [],
+      "mode": "queue-only (no mass transfer)"
+    },
+    {
+      "source": "https://www.everand.com/podcast-show/414113436/Hidden-Brain",
+      "ok": true,
+      "show": "Hidden Brain",
+      "publisher": "Hidden Brain, Shankar Vedantam",
+      "feed": "https://feeds.simplecast.com/kwWc0lhf",
+      "total": 639,
+      "bulkTotal": 639,
+      "discoveryMethod": "everand-public-metadata+apple-directory+rss",
+      "mappingNote": "Matched public Everand catalogue title and publisher RSS; 10 distinct catalogue episode title/date matches.",
+      "all_queued": 639,
+      "deduplicated": 639,
+      "persisted_paused": true,
+      "downloaded": [],
+      "mode": "queue-only (no mass transfer)"
+    },
+    {
+      "source": "https://www.everand.com/podcast-show/414106971/TED-Talks-Daily",
+      "ok": true,
+      "show": "TED Talks Daily",
+      "publisher": "TED",
+      "feed": "https://feeds.acast.com/public/shows/67587e77c705e441797aff96",
+      "total": 2846,
+      "bulkTotal": 2846,
+      "discoveryMethod": "everand-public-metadata+apple-directory+rss",
+      "mappingNote": "Matched public Everand catalogue title and publisher RSS; 10 distinct catalogue episode title/date matches.",
+      "all_queued": 2846,
+      "deduplicated": 2846,
+      "persisted_paused": true,
+      "downloaded": [],
+      "mode": "queue-only (no mass transfer)"
+    }
+  ],
+  "episodes": [
+    {
+      "source": "https://www.everand.com/podcast/679038767/Trailer-For-over-a-decade-one-Tennessee-county-arrested-and-illegally-jailed-hundreds-maybe-thousands-of-children-A-four-part-narrative-series-re",
+      "ok": true,
+      "show": "The Kids of Rutherford County",
+      "publisher": "Serial Productions & The New York Times",
+      "feed": "https://feeds.simplecast.com/Kr7O_C5R",
+      "total": 1,
+      "bulkTotal": 1,
+      "discoveryMethod": "everand-public-metadata+apple-directory+rss",
+      "mappingNote": "Matched public Everand catalogue title and publisher RSS; 2 distinct catalogue episode title/date matches. Exact episode title and published date match.",
+      "downloaded": [
+        {
+          "title": "Trailer",
+          "date": "Thu, 19 Oct 2023 00:00:00 +0000",
+          "feed": "https://feeds.simplecast.com/Kr7O_C5R",
+          "bytes": 2420763,
+          "duration_seconds": 151.29,
+          "sha256": "5fe125310dfa57a652025b5de9d53ce0abd9efe0853ad3abd3ddfc7597086657",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "source": "https://www.everand.com/podcast/1109980220/The-Santa-Suit-update",
+      "ok": true,
+      "show": "Planet Money",
+      "publisher": "NPR",
+      "feed": "https://feeds.npr.org/510289/podcast.xml",
+      "total": 1,
+      "bulkTotal": 1,
+      "discoveryMethod": "everand-public-metadata+apple-directory+rss",
+      "mappingNote": "Matched public Everand catalogue title and publisher RSS; 10 distinct catalogue episode title/date matches. Exact episode title and published date match.",
+      "downloaded": [
+        {
+          "title": "The Santa Suit (update)",
+          "date": "Wed, 23 Dec 2026 08:00:00 +0000",
+          "feed": "https://feeds.npr.org/510289/podcast.xml",
+          "bytes": 19550533,
+          "duration_seconds": 1221.9,
+          "sha256": "eb668425d909ad7418a23b0c4a74e9317b139f861d4a463f0d6eec2721386001",
+          "verified": true
+        }
+      ]
+    }
+  ],
+  "negative": [
+    {
+      "source": "https://www.everand.com/podcast-show/999999999999/Planet-Money",
+      "ok": true,
+      "reason": "No verified public publisher feed is mapped to this Everand link. Paste its official podcast RSS URL."
+    },
+    {
+      "source": "https://www.everand.com/podcast-show/not-a-number/Hidden-Brain",
+      "ok": true,
+      "reason": "Use a public Everand podcast-show or podcast URL."
+    }
+  ],
+  "dynamicShowsVerified": 3,
+  "dynamicEpisodesVerified": 2
+}

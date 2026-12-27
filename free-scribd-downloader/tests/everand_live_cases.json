@@ -1,0 +1,16 @@
+{
+  "shows": [
+    {"url":"https://www.everand.com/podcast-show/679038712/The-Kids-of-Rutherford-County","show":"The Kids of Rutherford County","publishers":["Serial Productions & The New York Times"],"download":true},
+    {"url":"https://www.everand.com/podcast-show/414107545/Planet-Money","show":"Planet Money","publishers":["NPR"]},
+    {"url":"https://www.everand.com/podcast-show/414113436/Hidden-Brain","show":"Hidden Brain","publishers":["Hidden Brain, Shankar Vedantam","Hidden Brain","Hidden Brain Media"]},
+    {"url":"https://www.everand.com/podcast-show/414106971/TED-Talks-Daily","show":"TED Talks Daily","publishers":["TED","TED Talks","TED Talks Daily"]}
+  ],
+  "episodes": [
+    {"url":"https://www.everand.com/podcast/680249760/Episode-1-The-Egregious-Video","show":"The Kids of Rutherford County","publishers":["Serial Productions & The New York Times"],"episode":"Episode 1: The Egregious Video","date":"2023-10-26"},
+    {"url":"https://www.everand.com/podcast/1109980220/The-Santa-Suit-update","show":"Planet Money","publishers":["NPR"],"episode":"The Santa Suit (update)","date":"2026-12-23"}
+  ],
+  "negative": [
+    "https://www.everand.com/podcast-show/999999999999/Planet-Money",
+    "https://www.everand.com/podcast-show/not-a-number/Hidden-Brain"
+  ]
+}

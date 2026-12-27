@@ -1,3 +1,9 @@
+# 0.6.7
+
+- Automatic public Everand podcast-show and episode publisher-feed discovery; public identity corroboration, unique publisher-RSS candidates requiring explicit identity confirmation when public page metadata is missing, and rejection of ambiguous or conflicting matches.
+- One-click all-eligible-episodes queue across the available RSS, with count/declared size, authorization and deduplication, and paused persistence for large archives.
+- Live uncatalogued public show/episode discovery and full available small archive acquisition; independent MP3 verification, REA redacted network evidence and installed UI release gates.
+
 # 0.6.6
 
 - Public RSS MP3 episode preview, selection, single/bulk queue, source and hash verification.
