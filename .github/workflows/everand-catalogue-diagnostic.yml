@@ -1,0 +1,28 @@
+name: Everand public catalogue diagnostic
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/everand-catalogue-diagnostic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-ui:
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install ordinary browser QA tooling
+        run: |
+          python -m pip install -r free-scribd-downloader/requirements.txt playwright
+          python -m playwright install chromium
+      - name: Test direct public route and ordinary search controls
+        run: python qa-evidence/v0.6.9/catalogue-diagnostic.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-catalogue-diagnostic
+          path: qa-catalogue/
