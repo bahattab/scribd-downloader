@@ -1,12 +1,14 @@
-# Changelog
+# 0.6.1
 
-## 0.5.0
+- Native Windows x64 installer and portable build, with SHA-256 checksums.
+- Isolated bundled executable self-test of HTTP API, queue and all output formats.
+- Automated browser smoke checks and direct HTTPS download probe.
+- Public-domain Scribd probe; records restrictions rather than bypassing them.
 
-- Rename the product to Free Scribd Downloader.
-- Add frozen desktop and worker entry points; bundle Node, Python dependencies, Chrome and matching ChromeDriver.
-- Add Windows per-user Setup with a dedicated installation folder, Start menu shortcut, optional desktop shortcut and uninstaller.
-- Add separate target-OS builds and local bundle/browser/PDF smoke checks.
-- Keep batch downloads, original Arabic titles, collision-safe saving and cancellation.
-- Add explicit privacy exclusions, release checksums and source documentation.
-
-Build releases use `v0.5.0-build.<run number>` so every published build has a distinct identifier. Binary availability and supported targets must be read from the actual successful release assets, not inferred from this file.
+# 0.6.0 — 2026-12-27
+- New standalone document transfer manager, persistent local queue and task history.
+- Bulk URL and local file import; PDF/DOCX/TXT outputs; PPTX source support.
+- Concurrent workers, priority, pause/restart, retry, cancel, filtering, categories and transfer details.
+- Actual byte/speed tracking; bilingual light/dark UI and local JSON queue export.
+- Explicit public download-link acquisition instead of embedded viewer rendering; no credentials, no BitTorrent dependency.
+- Windows setup/start/build scripts; Unix startup script; automated backend tests.

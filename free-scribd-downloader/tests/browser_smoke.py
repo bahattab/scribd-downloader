@@ -1,0 +1,362 @@
+"""Exercise the real browser UI and packaged engine, without external downloads.
+
+Examples:
+    python tests/browser_smoke.py --screenshots qa/browser
+    python tests/browser_smoke.py --exe dist/FreeScribdDownloader.exe --screenshots qa/browser
+
+Requires playwright and 'python -m playwright install chromium'.
+Only locally generated/owned fixtures are converted; fake external URL jobs
+are added paused and cancelled without ever acquiring them.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from urllib.request import urlopen
+from zipfile import ZipFile
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def wait_until(fn, label, timeout=45):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = fn()
+        if value:
+            return value
+        time.sleep(0.15)
+    raise AssertionError(f"Timed out: {label}")
+
+
+def run_test(args, scratch, out, report):
+    port = free_port()
+    url = f"http://127.0.0.1:{port}"
+    data = scratch / "data"
+    downloads = scratch / "downloads"
+    downloads.mkdir()
+    env = os.environ.copy()
+    env.update(HOME=str(scratch), USERPROFILE=str(scratch))
+    command = ([str(args.exe.resolve())] if args.exe else
+               [sys.executable, str(ROOT / "app.py")])
+    command += ["--data-dir", str(data), "--port", str(port), "--no-browser"]
+    log = out / "engine.log"
+
+    def api(path):
+        with urlopen(url + path, timeout=3) as response:
+            return json.load(response)
+
+    def health():
+        if proc.poll() is not None:
+            raise AssertionError(f"Engine exited early: {proc.returncode}")
+        try:
+            return api("/api/health")
+        except (OSError, ValueError):
+            return None
+
+    def jobs():
+        return api("/api/state")["jobs"]
+
+    def find_job(job_id):
+        return next((job for job in jobs() if job["id"] == job_id), None)
+
+    def await_jobs(predicate, label):
+        def check():
+            current = jobs()
+            return current if predicate(current) else None
+        return wait_until(check, label)
+
+    def await_settings(values):
+        def check():
+            settings = api("/api/state")["settings"]
+            return all(settings.get(key) == value for key, value in values.items())
+        wait_until(check, f"settings {values}")
+
+    def record(step):
+        report["steps"].append(step)
+        print("PASS:", step, flush=True)
+
+    def verify_outputs(job, expected, marker):
+        assert job["status"] == "Completed", job
+        assert {entry["format"] for entry in job["outputs"]} == expected, job
+        assert job["progress"] == 100, job
+        files = {}
+        for entry in job["outputs"]:
+            path = Path(entry["path"])
+            assert path.parent.resolve() == downloads.resolve(), path
+            payload = path.read_bytes()
+            assert len(payload) == entry["bytes"] > 0, entry
+            if entry["format"] == "pdf":
+                assert payload.startswith(b"%PDF-"), path
+            elif entry["format"] == "docx":
+                with ZipFile(path) as archive:
+                    assert archive.testzip() is None, path
+                    assert "[Content_Types].xml" in archive.namelist(), path
+                    assert marker in archive.read("word/document.xml").decode("utf-8"), path
+            elif entry["format"] == "txt":
+                assert marker in payload.decode("utf-8"), path
+            report["files"].append({"name": path.name, "format": entry["format"],
+                                    "bytes": len(payload),
+                                    "sha256": hashlib.sha256(payload).hexdigest()})
+            files[entry["format"]] = path
+        return files
+
+    with log.open("wb") as logfile:
+        proc = subprocess.Popen(command, cwd=ROOT, env=env,
+                                stdout=logfile, stderr=subprocess.STDOUT)
+        try:
+            report["health"] = wait_until(health, "HTTP engine health")
+            record("Engine starts; actual app reports healthy")
+            with sync_playwright() as playwright:
+                launch = {"headless": True}
+                if args.chromium:
+                    launch["executable_path"] = str(args.chromium.resolve())
+                browser = playwright.chromium.launch(**launch)
+                context = browser.new_context(viewport={"width": 1536, "height": 1000},
+                                              device_scale_factor=1, accept_downloads=True)
+                page = context.new_page()
+                page.set_default_timeout(15_000)
+                errors = report["browser_errors"]
+                shutting_down = [False]
+
+                def record_error(message):
+                    if not shutting_down[0]:
+                        errors.append(str(message))
+
+                page.on("pageerror", record_error)
+                page.on("console", lambda message: record_error(message.text)
+                        if message.type == "error" else None)
+                page.on("dialog", lambda dialog: dialog.accept())
+                try:
+                    page.goto(url, wait_until="domcontentloaded")
+                    expect(page.locator("#statusNav [data-key='all']")).to_be_visible()
+                    assert page.title() == "Free Scribd Downloader"
+                    if page.locator("html").get_attribute("lang") != "en":
+                        page.locator("#lang").click()
+                    expect(page.locator("html")).to_have_attribute("lang", "en")
+                    expect(page.locator("html")).to_have_attribute("dir", "ltr")
+                    expect(page.locator("#viewTitle")).to_have_text("All downloads")
+                    await_settings({"language": "en"})
+                    expect(page.locator("#empty")).to_be_visible()
+                    record("English UI loads and empty queue is visible")
+
+                    page.locator("#settings").click()
+                    expect(page.locator("#settingsDialog")).to_be_visible()
+                    page.locator("#settingFolder").fill(str(downloads))
+                    page.locator("#workers").fill("3")
+                    page.locator("#rate").fill("128")
+                    page.locator("#retries").fill("2")
+                    page.locator("#settingsForm button[type=submit]").click()
+                    expect(page.locator("#settingsDialog")).not_to_be_visible()
+                    await_settings({"folder": str(downloads.resolve()), "workers": 3,
+                                    "rate": 128, "retries": 2})
+                    page.locator("#settings").click()
+                    expect(page.locator("#workers")).to_have_value("3")
+                    expect(page.locator("#rate")).to_have_value("128")
+                    expect(page.locator("#retries")).to_have_value("2")
+                    page.screenshot(path=str(out / "01-settings.png"))
+                    page.locator("[data-close=settingsDialog]").last.click()
+                    record("Settings save and reopen with the chosen values")
+
+                    page.locator("#menuDemo").click()
+                    await_jobs(lambda js: len(js) == 1 and js[0]["status"] == "Completed",
+                               "local demo conversion PDF/DOCX/TXT")
+                    demo = jobs()[0]
+                    demo_files = verify_outputs(demo, {"pdf", "docx", "txt"},
+                                                "Original sample content.")
+                    expect(page.locator("#rows tr")).to_have_count(1)
+                    page.locator(f"#rows tr[data-id='{demo['id']}']").click()
+                    page.locator("[data-tab=files]").click()
+                    expect(page.locator("#detailBody .file-row")).to_have_count(3)
+                    record("One-click local demo produces genuine PDF, DOCX and TXT; files tab lists all")
+
+                    page.locator("#add").click()
+                    expect(page.locator("#addDialog")).to_be_visible()
+                    page.locator("#links").fill(
+                        "https://example.org/qa-alpha.pdf\nhttps://example.org/qa-beta.pdf")
+                    page.locator("#jobCategory").fill("Remote queue only")
+                    for fmt in ("pdf", "docx", "txt"):
+                        (page.locator(f"input[name=fmt][value={fmt}]").check()
+                         if fmt == "pdf" else
+                         page.locator(f"input[name=fmt][value={fmt}]").uncheck())
+                    page.locator("#authorized").check()
+                    page.locator("#addPaused").check()
+                    page.locator("#submitAdd").click()
+                    expect(page.locator("#addDialog")).not_to_be_visible()
+                    current = await_jobs(lambda js: len(js) == 3 and
+                                         all(j["status"] == "Paused" for j in js
+                                             if j["sourceType"] == "url"), "bulk add paused")
+                    remote = [j for j in current if j["sourceType"] == "url"]
+                    assert len(remote) == 2
+                    assert all(j["attempt"] == 0 and not j["outputs"] for j in remote)
+                    expect(page.locator("#rows tr")).to_have_count(3)
+                    record("Two-link bulk queue submission creates paused, unattempted jobs")
+
+                    page.locator("#statusNav [data-key=paused]").click()
+                    expect(page.locator("#rows tr")).to_have_count(2)
+                    expect(page.locator("#viewTitle")).to_have_text("Paused")
+                    page.locator("#search").fill("qa-beta")
+                    expect(page.locator("#rows tr")).to_have_count(1)
+                    page.locator("#search").clear()
+                    page.locator("#categoryNav [data-key='Remote queue only']").click()
+                    expect(page.locator("#rows tr")).to_have_count(2)
+                    page.locator("#formatNav [data-key=docx]").click()
+                    expect(page.locator("#rows tr")).to_have_count(1)
+                    page.locator("#statusNav [data-key=all]").click()
+                    page.locator(f"#rows tr[data-id='{remote[1]['id']}']").click()
+                    page.locator("[data-action=priority][data-value='1']").click()
+                    await_jobs(lambda js: any(j["id"] == remote[1]["id"] and
+                                               j["priority"] == 1 for j in js),
+                               "increase priority")
+                    expect(page.locator("#rows tr").first).to_have_attribute(
+                        "data-id", remote[1]["id"])
+                    page.locator("[data-action=priority][data-value='-1']").click()
+                    await_jobs(lambda js: any(j["id"] == remote[1]["id"] and
+                                               j["priority"] == 0 for j in js),
+                               "decrease priority")
+                    page.locator("#categoryNav [data-key='Remote queue only']").click()
+                    page.locator("#selectAll").check()
+                    page.locator("[data-action=cancel]").click()
+                    await_jobs(lambda js: all(j["status"] == "Cancelled" and j["attempt"] == 0
+                                               for j in js if j["sourceType"] == "url"),
+                               "cancel both without acquisition")
+                    record("Status/format/category/search filters, priority order, select all and cancel")
+
+                    local_txt = scratch / "QA original.txt"
+                    marker = "Original browser smoke test document"
+                    local_txt.write_text(marker + "\nSecond line.\n", encoding="utf-8")
+                    page.locator("#import").click()
+                    expect(page.locator("#importArea")).to_be_visible()
+                    page.locator("#importFile").set_input_files(
+                        [str(local_txt), str(demo_files["pdf"])])
+                    page.locator("#jobCategory").fill("Original QA imports")
+                    page.locator("input[name=fmt][value=pdf]").uncheck()
+                    page.locator("input[name=fmt][value=docx]").check()
+                    page.locator("input[name=fmt][value=txt]").check()
+                    page.locator("#authorized").check()
+                    page.locator("#addPaused").check()
+                    page.locator("#submitAdd").click()
+                    expect(page.locator("#addDialog")).not_to_be_visible()
+                    current = await_jobs(lambda js: len(js) == 5 and
+                                         sum(j["status"] == "Paused" for j in js) == 2,
+                                         "bulk local import in paused state")
+                    imported = [j for j in current if j["category"] == "Original QA imports"]
+                    assert len(imported) == 2 and all(j["sourceType"] == "local" for j in imported)
+                    page.locator("#pauseAll").click()
+                    await_settings({"globalPaused": True})
+                    page.locator("#resumeAll").click()
+                    await_settings({"globalPaused": False})
+                    current = await_jobs(lambda js: sum(j["status"] == "Completed" for j in js) == 3,
+                                         "bulk local import conversions")
+                    for job in current:
+                        if job["category"] == "Original QA imports":
+                            verify_outputs(job, {"docx", "txt"},
+                                           marker if job["source"].endswith(".txt")
+                                           else "Original sample content.")
+                    assert all(j["attempt"] == 0 for j in current if j["sourceType"] == "url")
+                    expect(page.locator("#completeMetric")).to_have_text("3")
+                    record("Global pause/resume processes two imported documents, with genuine output contents")
+
+                    page.locator("#statusNav [data-key=all]").click()
+                    expect(page.locator("#rows tr")).to_have_count(5)
+                    page.locator(f"#rows tr[data-id='{demo['id']}']").click()
+                    page.locator("[data-tab=general]").click()
+                    page.screenshot(path=str(out / "02-english.png"))
+                    page.locator("[data-tab=speed]").click()
+                    expect(page.locator("#speedCanvas")).to_be_visible()
+                    page.locator("[data-tab=log]").click()
+                    expect(page.locator("#detailBody .log-row").first).to_be_visible()
+                    page.locator("[data-tab=files]").click()
+                    expect(page.locator("#detailBody .file-row")).to_have_count(3)
+                    with page.expect_download() as download:
+                        page.locator("#menuExport").click()
+                    exported = out / "queue-export.json"
+                    download.value.save_as(str(exported))
+                    assert len(json.loads(exported.read_text(encoding="utf-8"))) == 5
+                    record("Details, files, log, speed chart and queue export function")
+
+                    page.locator("#lang").click()
+                    expect(page.locator("html")).to_have_attribute("lang", "ar")
+                    expect(page.locator("html")).to_have_attribute("dir", "rtl")
+                    expect(page.locator("#viewTitle")).to_have_text(re.compile("[\u0600-\u06ff]"))
+                    await_settings({"language": "ar"})
+                    page.screenshot(path=str(out / "03-arabic.png"))
+                    page.locator("#theme").click()
+                    expect(page.locator("body")).to_have_class(re.compile(r"\bdark\b"))
+                    await_settings({"theme": "dark"})
+                    page.screenshot(path=str(out / "04-arabic-dark.png"))
+                    page.reload(wait_until="domcontentloaded")
+                    expect(page.locator("html")).to_have_attribute("lang", "ar")
+                    expect(page.locator("body")).to_have_class(re.compile(r"\bdark\b"))
+                    expect(page.locator("#rows tr")).to_have_count(5)
+                    record("Arabic RTL and dark theme render and persist through reload")
+
+                    assert errors == [], f"Browser errors: {errors}"
+                    record("No JavaScript or browser console errors before shutdown")
+                    shutting_down[0] = True
+                    page.locator("#menuExit").click()
+                    assert proc.wait(timeout=30) == 0, "Engine did not exit successfully"
+                    persisted = json.loads((data / "queue.json").read_text(encoding="utf-8"))
+                    assert len(persisted["jobs"]) == 5
+                    assert persisted["settings"]["language"] == "ar"
+                    assert persisted["settings"]["theme"] == "dark"
+                    record("UI Exit shuts down the process successfully and persists queue/settings")
+                except Exception:
+                    page.screenshot(path=str(out / "failure.png"))
+                    raise
+                finally:
+                    context.close()
+                    browser.close()
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=10)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exe", type=Path, help="Optional path to frozen/installed app executable")
+    parser.add_argument("--chromium", type=Path, help="Optional path to a Chromium executable")
+    parser.add_argument("--screenshots", type=Path, default=Path("qa/browser"))
+    args = parser.parse_args()
+    out = args.screenshots.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    report = {"status": "failed", "mode": "exe" if args.exe else "source",
+              "steps": [], "files": [], "browser_errors": []}
+    try:
+        with tempfile.TemporaryDirectory(prefix="fsd-browser-") as temp:
+            run_test(args, Path(temp), out, report)
+        report["status"] = "passed"
+    except Exception:
+        report["failure"] = traceback.format_exc()
+        print(report["failure"], file=sys.stderr)
+    finally:
+        (out / "browser-smoke.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        print("Evidence:", out / "browser-smoke.json")
+    return 0 if report["status"] == "passed" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

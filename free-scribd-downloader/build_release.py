@@ -1,86 +1,191 @@
-"""Build on the target OS; bundles Python, Node, Selenium, pypdf and CfT."""
+"""Build and verify platform-native release artifacts.
+
+Run with Python 3.12 and build/requirements.txt installed.
+Windows packaging additionally requires Inno Setup 6 (ISCC.exe).
+The build fails on a missing compiler, frozen-app self-test failure, or
+missing expected artifact. It does not publish anything.
+"""
+from __future__ import annotations
+
 import hashlib
+import importlib.metadata
 import json
 import os
 from pathlib import Path
 import platform
 import shutil
-import stat
 import subprocess
 import sys
+import sysconfig
 import tempfile
-from urllib.request import urlopen
-from zipfile import ZipFile
 
-ROOT=Path(__file__).resolve().parent
-VERSION=json.loads((ROOT/'package.json').read_text())['version']
 
-def run(args):subprocess.run([str(x) for x in args],cwd=ROOT,check=True)
+ROOT = Path(__file__).resolve().parent
+VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+NAME = "FreeScribdDownloader"
+PRODUCT = f"Free-Scribd-Downloader-{VERSION}"
+DIST = ROOT / "dist"
+RELEASE = ROOT / "release"
+WINDOWS = sys.platform == "win32"
 
-def download(url,target):
-    if not url.startswith(('https://googlechromelabs.github.io/','https://storage.googleapis.com/chrome-for-testing-public/')):raise ValueError('Unexpected browser distribution URL')
-    with urlopen(url,timeout=120) as response,open(target,'wb') as output:shutil.copyfileobj(response,output)
 
-def extract(archive,folder):
-    folder.mkdir(parents=True,exist_ok=True)
-    with ZipFile(archive) as source:
-        for item in source.infolist():
-            if not (folder/item.filename).resolve().is_relative_to(folder.resolve()):raise ValueError('Invalid archive path')
-        if sys.platform=='darwin':run(['ditto','-x','-k',archive,folder]);return
-        source.extractall(folder)
-        if os.name!='nt':
-            for item in source.infolist():
-                mode=item.external_attr>>16
-                if mode:(folder/item.filename).chmod(mode & 0o777)
+def command(args: list[str], timeout: int) -> None:
+    print("Running:", subprocess.list2cmdline(args), flush=True)
+    subprocess.run(args, cwd=ROOT, timeout=timeout, check=True)
 
-def main():
-    os.chdir(ROOT)
-    target={'win32':'win64','linux':'linux64','darwin':'mac-arm64' if platform.machine()=='arm64' else 'mac-x64'}[sys.platform]
-    if platform.machine().lower() not in {'amd64','x86_64','arm64','aarch64'}:raise RuntimeError('Unsupported architecture')
-    if sys.platform!='darwin' and platform.machine().lower() in {'arm64','aarch64'}:raise RuntimeError('This build recipe targets x64 on Windows/Linux')
-    extension='.exe' if os.name=='nt' else ''
-    common=[sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir']
-    # No workstation folders, credentials, profiles, environment or logs become data files.
-    data=[]
-    for name in ['server.mjs','jobs.mjs','files.mjs','filenames.mjs','downloader.mjs','scribd.mjs','public']:
-        data.extend(['--add-data',f'{ROOT/name}{os.pathsep}.']) if name!='public' else data.extend(['--add-data',f'{ROOT/name}{os.pathsep}public'])
-    run(common+['--name','FreeScribdDownloader']+(['--windowed'] if os.name=='nt' else [])+data+['desktop_entry.py'])
-    run(common+['--name','FSDWorker','--collect-all','selenium','--collect-all','pypdf','--add-data',f'{ROOT/"upstream"}{os.pathsep}upstream','scribd_worker.py'])
-    app=ROOT/'dist'/'FreeScribdDownloader';runtime=app/'runtime';runtime.mkdir(exist_ok=True)
-    shutil.copytree(ROOT/'dist'/'FSDWorker',runtime/'worker',dirs_exist_ok=True)
-    node=shutil.which('node')
-    if not node:raise RuntimeError('Node.js 24 is required on the build host')
-    node_version=subprocess.check_output([node,'--version'],text=True).strip()
-    if int(node_version.lstrip('v').split('.')[0])<24:raise RuntimeError('Node.js 24+ required')
-    shutil.copy2(node,runtime/('node'+extension))
-    license_candidates=[Path(node).parent/'LICENSE',Path(node).parent.parent/'LICENSE',Path(node).parent.parent/'share'/'doc'/'node'/'LICENSE']
-    for candidate in license_candidates:
-        if candidate.is_file():shutil.copy2(candidate,runtime/'NODE-LICENSE.txt');break
-    else:raise RuntimeError('Node distribution LICENSE missing; refusing incomplete bundle')
-    with tempfile.TemporaryDirectory(prefix='fsd-build-') as temp:
-        temp=Path(temp);metadata=temp/'versions.json'
-        download('https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json',metadata)
-        stable=json.loads(metadata.read_text())['channels']['Stable'];browser=runtime/'browser'
-        for artifact in ['chrome','chromedriver']:
-            url=next(item['url'] for item in stable['downloads'][artifact] if item['platform']==target)
-            archive=temp/(artifact+'.zip');download(url,archive);extract(archive,browser)
-    chrome=f'browser/chrome-{target}/'+('Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing' if sys.platform=='darwin' else 'chrome'+extension)
-    config={'EB_WORKER_EXE':'worker/FSDWorker'+extension,'EB_CHROME':chrome,'EB_CHROMEDRIVER':f'browser/chromedriver-{target}/chromedriver'+extension}
-    (runtime/'runtime.json').write_text(json.dumps(config,indent=2),encoding='utf-8')
-    for filename in ['README.md','THIRD-PARTY-NOTICES.md','PRIVACY.md','CHANGELOG.md']:shutil.copy2(ROOT/filename,app/filename)
-    # Metadata contains versions only; no host environment or personal paths.
-    (app/'BUNDLE-VERSIONS.json').write_text(json.dumps({'app':VERSION,'node':node_version,'chrome':stable['version'],'os':sys.platform,'arch':platform.machine()},indent=2))
-    report=ROOT/'dist'/'bundle-self-test.json'
-    run([app/('FreeScribdDownloader'+extension),'--self-test',report])
-    if not json.loads(report.read_text())['ok']:raise RuntimeError('Bundle smoke test failed')
-    release=ROOT/'release';release.mkdir(exist_ok=True)
-    label={'win32':'Windows-x64','linux':'Linux-x64','darwin':'macOS-'+platform.machine()}[sys.platform]
-    name=release/f'Free-Scribd-Downloader-{VERSION}-{label}'
-    shutil.make_archive(str(name),'zip' if os.name=='nt' else 'gztar',root_dir=app.parent,base_dir=app.name)
-    if os.name=='nt':
-        compiler=shutil.which('iscc') or str(Path(os.environ.get('ProgramFiles(x86)','C:/Program Files (x86)'))/'Inno Setup 6'/'ISCC.exe')
-        run([compiler,'/DAppVersion='+VERSION,ROOT/'build'/'installer.iss'])
-    for artifact in release.iterdir():
-        if artifact.suffix!='.sha256':artifact.with_name(artifact.name+'.sha256').write_text(hashlib.sha256(artifact.read_bytes()).hexdigest()+'  '+artifact.name+'\n')
 
-if __name__=='__main__':main()
+def arch() -> str:
+    machine = platform.machine().lower()
+    return {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64"}.get(machine, machine)
+
+
+def find_iscc() -> str:
+    candidates = [shutil.which("ISCC.exe")]
+    for variable in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        base = os.environ.get(variable)
+        if base:
+            candidates.append(str(Path(base) / "Inno Setup 6" / "ISCC.exe"))
+            candidates.append(str(Path(base) / "Programs" / "Inno Setup 6" / "ISCC.exe"))
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return candidate
+    raise RuntimeError("Inno Setup 6 (ISCC.exe) is required. Install it from https://jrsoftware.org/isdl.php.")
+
+
+def build_app(work: Path) -> Path:
+    command(
+        [
+            sys.executable, "-m", "PyInstaller",
+            "--noconfirm", "--clean", "--onedir", "--console",
+            "--name", NAME,
+            "--workpath", str(work / "pyinstaller"),
+            "--specpath", str(work),
+            "--distpath", str(DIST),
+            "--add-data", f"{ROOT / 'web'}{os.pathsep}web",
+            "--collect-all", "pypdf",
+            "--collect-all", "docx",
+            "--copy-metadata", "pypdf",
+            "--copy-metadata", "python-docx",
+            "--hidden-import", "tkinter.filedialog",
+            str(ROOT / "app.py"),
+        ],
+        1200,
+    )
+    executable = DIST / NAME / (f"{NAME}.exe" if WINDOWS else NAME)
+    if not executable.is_file():
+        raise RuntimeError(f"PyInstaller did not produce {executable}")
+    return executable
+
+
+def verify_app(executable: Path, report: Path) -> None:
+    # The application creates an isolated queue for this test; the report
+    # must indicate success and the frozen process must exit successfully.
+    command([str(executable), "--self-test", str(report)], 180)
+    result = json.loads(report.read_text(encoding="utf-8-sig"))
+    if result.get("ok") is not True:
+        raise RuntimeError("Frozen application failed self-test.")
+    print("Frozen executable self-test passed.", flush=True)
+
+
+def include_documentation(appdir: Path) -> None:
+    for name in ("README.md", "CHANGELOG.md", "LICENSE", "THIRD-PARTY-NOTICES.md"):
+        source = ROOT / name
+        if source.is_file():
+            shutil.copy2(source, appdir / name)
+    # Collect the distributable licenses found in the installed dependency
+    # metadata. Preserve each relative path to avoid filename collisions.
+    licenses = appdir / "third-party-licenses"
+    dependencies = ("pypdf", "python-docx", "lxml", "typing_extensions", "pyinstaller")
+    versions = {"python": platform.python_version()}
+    # CPython distributions place their license at the installation root
+    # (Windows) or in the standard library (many Unix distributions).
+    for base in (Path(sys.base_prefix), Path(sysconfig.get_path("stdlib"))):
+        for filename in ("LICENSE.txt", "LICENSE"):
+            source = base / filename
+            if source.is_file():
+                destination = licenses / "python" / filename
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
+                break
+    for dependency in dependencies:
+        distribution = importlib.metadata.distribution(dependency)
+        versions[dependency] = distribution.version
+        for item in distribution.files or []:
+            lower = item.name.lower()
+            if ".." in item.parts or item.is_absolute():
+                continue
+            if not (lower.startswith(("license", "copying", "notice")) or "licenses" in item.parts):
+                continue
+            source = Path(distribution.locate_file(item))
+            if source.is_file():
+                destination = licenses / dependency / item
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
+    (appdir / "build-versions.json").write_text(
+        json.dumps(versions, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def build() -> None:
+    system = "Windows" if WINDOWS else ("macOS" if sys.platform == "darwin" else "Linux")
+    target = f"{system}-{arch()}"
+    iscc = find_iscc() if WINDOWS else None
+    if WINDOWS and target != "Windows-x64":
+        raise RuntimeError("The Windows installer currently supports x64-compatible systems.")
+    RELEASE.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="fsd-build-", dir=ROOT) as temporary:
+        work = Path(temporary)
+        stage = work / "release"
+        stage.mkdir()
+        executable = build_app(work)
+        report = stage / f"{PRODUCT}-{target}-self-test.json"
+        verify_app(executable, report)
+        include_documentation(executable.parent)
+
+        archive = Path(
+            shutil.make_archive(
+                str(stage / f"{PRODUCT}-{target}"),
+                "zip" if WINDOWS else "gztar",
+                root_dir=executable.parent.parent,
+                base_dir=executable.parent.name,
+            )
+        )
+        artifacts = [archive]
+        if iscc:
+            installer = stage / f"{PRODUCT}-Windows-Setup.exe"
+            command(
+                [
+                    iscc,
+                    f"/DAppVersion={VERSION}",
+                    f"/O{stage}",
+                    str(ROOT / "build" / "windows-installer.iss"),
+                ],
+                1200,
+            )
+            if not installer.is_file() or installer.stat().st_size < 1024:
+                raise RuntimeError(f"Inno Setup did not produce {installer.name}")
+            artifacts.append(installer)
+
+        # Publish locally only after every required build step has succeeded.
+        # Checksums cover the binary/archive rather than the smoke-test report.
+        checksum_files = []
+        for artifact in artifacts:
+            checksum = artifact.with_name(artifact.name + ".sha256")
+            checksum.write_text(f"{sha256(artifact)}  {artifact.name}\n", encoding="ascii")
+            checksum_files.append(checksum)
+        for artifact in [*artifacts, *checksum_files, report]:
+            destination = RELEASE / artifact.name
+            os.replace(artifact, destination)
+            print(f"Created {destination.relative_to(ROOT)} ({destination.stat().st_size:,} bytes)")
+
+
+if __name__ == "__main__":
+    build()

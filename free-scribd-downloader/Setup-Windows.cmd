@@ -1,22 +1,21 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-where python >nul 2>nul
+where py >nul 2>&1 && (set "PY=py -3") || (set "PY=python")
+%PY% -c "import sys; assert sys.version_info >= (3, 10)" >nul 2>&1
 if errorlevel 1 (
-  echo Install Python 3.10 or later from https://www.python.org/downloads/
+  echo Please install Python 3.10 or newer from https://www.python.org/downloads/windows/
   pause
   exit /b 1
 )
-if not exist ".venv\Scripts\python.exe" python -m venv .venv
-if errorlevel 1 goto failed
+%PY% -m venv .venv
+if errorlevel 1 goto fail
 .venv\Scripts\python.exe -m pip install -r requirements.txt
-if errorlevel 1 goto failed
-.venv\Scripts\python.exe scribd_worker.py --check
-if errorlevel 1 goto failed
-echo Setup complete. Run Start-Windows.cmd to open EB Docs.
-echo Chrome is also required. Selenium may download a matching driver on first use.
+if errorlevel 1 goto fail
+echo Setup complete. Run Start-Windows.cmd.
 pause
 exit /b 0
-:failed
-echo Setup did not complete. Check internet access and the message above.
+:fail
+echo Setup failed. See the messages above.
 pause
 exit /b 1

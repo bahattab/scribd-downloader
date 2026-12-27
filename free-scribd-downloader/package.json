@@ -1,15 +1,6 @@
 {
   "name": "free-scribd-downloader",
-  "version": "0.5.0",
+  "version": "0.6.1",
   "private": true,
-  "type": "module",
-  "engines": {
-    "node": ">=24"
-  },
-  "scripts": {
-    "start": "node server.mjs",
-    "test": "node --test",
-    "start:web": "node web.mjs",
-    "start:desktop": "python desktop.py"
-  }
+  "description": "Desktop companion for authorized document downloads and conversions."
 }

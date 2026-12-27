@@ -1,0 +1,166 @@
+"""Persistent, bounded transfer scheduler. All state changes are serialized."""
+from __future__ import annotations
+import copy, json, os, threading, time, uuid, subprocess, sys
+from pathlib import Path
+from documents import *
+
+ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
+TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
+
+def fixture_pdf():
+    stream=b'BT /F1 21 Tf 60 740 Td (Free Scribd Downloader - Local test document) Tj 0 -35 Td /F1 12 Tf (Original sample content. No external source.) Tj ET'
+    objects=[b'<< /Type /Catalog /Pages 2 0 R >>',b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',f'<< /Length {len(stream)} >>\nstream\n'.encode()+stream+b'\nendstream']
+    body=bytearray(b'%PDF-1.4\n');offsets=[0]
+    for i,obj in enumerate(objects,1):offsets.append(len(body));body.extend(f'{i} 0 obj\n'.encode()+obj+b'\nendobj\n')
+    x=len(body);body.extend(b'xref\n0 6\n0000000000 65535 f \n');body.extend(''.join(f'{offset:010d} 00000 n \n' for offset in offsets[1:]).encode());body.extend(f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n'.encode());return bytes(body)
+
+class TransferManager:
+    def __init__(self,home,acquirer=acquire,default_folder=None):
+        self.home=Path(home);self.home.mkdir(parents=True,exist_ok=True);self.uploads=self.home/'imports';self.uploads.mkdir(exist_ok=True)
+        self.file=self.home/'queue.json';self.lock=threading.RLock();self.running={};self.closed=False;self.acquirer=acquirer;self.logs=[];self.samples=[]
+        default=Path(default_folder) if default_folder else Path.home()/'Downloads'/'Free Scribd Downloader'
+        self.settings={'folder':str(default),'workers':2,'rate':0,'retries':1,'theme':'light','language':'ar','globalPaused':False};self.jobs=[]
+        if self.file.exists():
+            saved=json.loads(self.file.read_text(encoding='utf-8'));self.settings.update(saved['settings']);self.jobs=saved['jobs']
+        Path(self.settings['folder']).mkdir(parents=True,exist_ok=True)
+        for j in self.jobs:
+            if j['status'] in ACTIVE: j.update(status='Paused',speed=0,message='Interrupted by shutdown; resume to restart transfer.')
+        self.save();self.scheduler=threading.Thread(target=self.loop,daemon=True);self.scheduler.start()
+    def save(self):
+        temp=self.file.with_suffix('.tmp');temp.write_text(json.dumps({'settings':self.settings,'jobs':self.jobs},ensure_ascii=False,indent=2),encoding='utf-8');os.replace(temp,self.file)
+    def log(self,j,message):
+        event={'time':time.time(),'job':j['id'] if j else '', 'title':j['title'] if j else 'Manager','message':str(message)}
+        self.logs.append(event);self.logs=self.logs[-300:]
+        if j is not None:j['logs']=(j['logs']+[event])[-50:]
+    def add(self,urls,formats,category,folder,authorized,paused=False,local=None):
+        if authorized is not True:raise ValueError('Confirm permission to download or convert these files.')
+        if not isinstance(formats,list) or not formats or any(f not in FORMATS for f in formats):raise ValueError('Choose PDF, DOCX, or TXT.')
+        formats=list(dict.fromkeys(formats)); category=str(category).strip()[:45] or 'Uncategorized'
+        dest=Path(folder or self.settings['folder']).expanduser().resolve(strict=True)
+        if not dest.is_dir():raise ValueError('Select an existing save directory.')
+        if local:
+            sources=[local[0]]; title=safe_name(local[0]);kind=identify(local[1],filename=local[0])
+        else:
+            if not isinstance(urls,list) or not 1<=len(urls)<=100:raise ValueError('Enter 1–100 URLs per batch.')
+            sources=list(dict.fromkeys(checked_url(x) for x in urls))
+        created=[];duplicates=0
+        with self.lock:
+            if len(self.jobs)+len(sources)>1000:raise ValueError('Queue history capacity is 1,000; remove old records.')
+            for url in sources:
+                if not local and any(j['source']==url and j['formats']==formats and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):duplicates+=1;continue
+                id=uuid.uuid4().hex; title=safe_name(url) if local else name_for_url(url)
+                j={'id':id,'source':url,'sourceType':'local' if local else 'url','title':title,'formats':formats,'category':category,'folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[], 'formatErrors':{},'logs':[],'retryAt':0}
+                if local:
+                    j['kind']=kind;(self.uploads/id).write_bytes(local[1])
+                self.jobs.append(j);created.append(id);self.log(j,'Added to queue')
+            self.save()
+        return {'ids':created,'duplicates':duplicates}
+    def update_settings(self,values):
+        with self.lock:
+            option=copy.deepcopy(self.settings)
+            for k in ('workers','rate','retries'):
+                if k in values:
+                    value=int(values[k]);a,b={'workers':(1,4),'rate':(0,100000),'retries':(0,2)}[k]
+                    if not a<=value<=b:raise ValueError(f'{k} must be {a}–{b}.')
+                    option[k]=value
+            for key,allowed in [('theme',('light','dark')),('language',('en','ar'))]:
+                if key in values:
+                    if values[key] not in allowed:raise ValueError('Invalid preference.')
+                    option[key]=values[key]
+            if 'folder' in values:
+                folder=Path(values['folder']).expanduser().resolve(strict=True)
+                if not folder.is_dir():raise ValueError('Destination must exist.')
+                option['folder']=str(folder)
+            self.settings=option;self.save();return copy.deepcopy(self.settings)
+    def action(self,action,ids=None,value=None):
+        with self.lock:
+            if action in ('pauseAll','resumeAll'):
+                self.settings['globalPaused']=action=='pauseAll'; targets=[j for j in self.jobs if j['status'] in ACTIVE|{'Queued','Paused'}];action='pause' if action=='pauseAll' else 'resume'
+            else:
+                if not isinstance(ids,list):raise ValueError('Select transfers.');
+                wanted=set(ids);targets=[j for j in self.jobs if j['id'] in wanted]
+            count=0
+            for j in targets:
+                st=j['status'];id=j['id']
+                if action in ('pause','cancel') and (st in ACTIVE or st in ('Queued','Paused')):
+                    target='Paused' if action=='pause' else 'Cancelled'
+                    if id in self.running:
+                        stop,_=self.running[id];self.running[id]=(stop,target);j['status']='Pausing' if target=='Paused' else 'Cancelling';stop.set()
+                    else:j['status']=target
+                    j['speed']=0;self.log(j,action.title()+' requested');count+=1
+                elif action in ('resume','retry') and st in ({'Paused'} if action=='resume' else TERMINAL-{'Completed'}|{'Paused'}):
+                    j.update(status='Queued',progress=0,bytes=0,total=0,speed=0,attempt=0,retryAt=0,message='',finished=None);self.log(j,'Queued for restart');count+=1
+                elif action=='priority':
+                    j['priority']=max(-10,min(10,j['priority']+int(value)));count+=1
+                elif action=='category':j['category']=str(value)[:45].strip() or 'Uncategorized';count+=1
+                elif action=='remove' and id not in self.running:
+                    self.jobs.remove(j);(self.uploads/id).unlink(missing_ok=True);self.log(None,'Removed '+j['title']+' from queue (saved files kept)');count+=1
+            if action not in ('pause','cancel','resume','retry','priority','category','remove'):raise ValueError('Unknown action.')
+            self.save();return count
+    def loop(self):
+        while not self.closed:
+            with self.lock:
+                if not self.settings['globalPaused']:
+                    ready=sorted((j for j in self.jobs if j['status']=='Queued' and j['retryAt']<=time.time()),key=lambda j:(-j['priority'],j['added']))
+                    for j in ready[:max(0,self.settings['workers']-len(self.running))]:
+                        stop=threading.Event();self.running[j['id']]=(stop,'Paused');j.update(status='Resolving',started=time.time(),progress=0,attempt=j['attempt']+1,speed=0,message='');self.log(j,'Resolving document source');self.save();threading.Thread(target=self.work,args=(j,stop),daemon=True).start()
+                self.samples.append({'time':time.time(),'speed':sum(j['speed'] for j in self.jobs if j['status']=='Downloading')});self.samples=self.samples[-60:]
+            time.sleep(.5)
+    def work(self,j,stop):
+        def check():
+            if stop.is_set():raise Interrupted()
+        def update(**kw):
+            check()
+            with self.lock:check();j.update(**kw)
+        def progress(n,total,speed):update(status='Downloading',bytes=n,total=total,speed=round(speed),progress=round(min(85,85*n/total)) if total else None)
+        status='Failed';message=''
+        try:
+            if j['sourceType']=='local':
+                data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
+            else:data,kind,title=self.acquirer(j['source'],check,progress,self.settings['rate'])
+            update(title=title,status='Converting',progress=85,speed=0,bytes=len(data),total=len(data),kind=kind,formatErrors={})
+            for i,fmt in enumerate(j['formats']):
+                check()
+                if any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']):continue
+                try:
+                    converted=convert(data,kind,fmt,check);path=save_unique(j['folder'],title,fmt,converted,check)
+                    with self.lock:
+                        j['outputs']=[x for x in j['outputs'] if x['format']!=fmt]+[{'format':fmt,'path':path,'bytes':len(converted)}];self.log(j,'Saved '+Path(path).name);self.save()
+                except Interrupted:raise
+                except Exception as e:
+                    with self.lock:j['formatErrors'][fmt]=str(e);self.log(j,f'{fmt.upper()}: {e}')
+                update(progress=85+round(14*(i+1)/len(j['formats'])))
+            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.'
+        except Interrupted:status='Interrupted';message='Transfer stopped; resume restarts file acquisition.'
+        except TemporaryFailure as e:
+            message=str(e)
+            if j['attempt']<=self.settings['retries']:status='Queued'
+        except Unavailable as e:status='Unavailable';message=str(e)
+        except Exception as e:message=f'{type(e).__name__}: {e}'
+        finally:
+            with self.lock:
+                _,target=self.running.pop(j['id'],(stop,'Paused'))
+                if stop.is_set():status=target;message='Stopped. Resuming restarts the transfer; saved outputs are kept.'
+                j.update(status=status,message=message,speed=0,finished=time.time() if status in TERMINAL else None)
+                if status=='Completed':j['progress']=100
+                if status=='Queued':j['retryAt']=time.time()+15;j['progress']=0;j['bytes']=0;j['total']=0
+                self.log(j,message or status);self.save()
+    def snapshot(self):
+        with self.lock:
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.1'}
+    def open_path(self,id,index=None):
+        with self.lock:
+            j=next((j for j in self.jobs if j['id']==id),None)
+            if not j:raise ValueError('Transfer not found.')
+            path=Path(j['folder'] if index is None else j['outputs'][int(index)]['path'])
+            if not path.exists():raise ValueError('The file or folder no longer exists.')
+        if os.name=='nt':os.startfile(str(path))
+        else:subprocess.Popen(['open' if sys.platform=='darwin' else 'xdg-open',str(path)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    def close(self):
+        with self.lock:
+            self.closed=True
+            for id,(stop,_) in self.running.items():self.running[id]=(stop,'Paused');stop.set()
+            self.save()
+        self.scheduler.join(1)
+        deadline=time.monotonic()+18
+        while self.running and time.monotonic()<deadline:time.sleep(.1)
