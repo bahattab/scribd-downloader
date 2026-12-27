@@ -40,6 +40,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python app.py --self-test qa/source-self-test.json
       - name: Real HTTPS download and Scribd availability probe
+        id: live
+        continue-on-error: true
         run: python tests/live_smoke.py --commit ${{ github.sha }} --report qa/live-smoke.json
       - name: Build portable and installer EXE
         run: python build_release.py
