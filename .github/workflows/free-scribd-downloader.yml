@@ -2,7 +2,7 @@ name: Free Scribd Downloader release
 on:
   push:
     branches: [main]
-    paths: ['free-scribd-downloader/**', '.github/workflows/free-scribd-downloader.yml']
+    paths: ['free-scribd-downloader/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -102,13 +102,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-qa
+          name: windows-qa-${{ github.run_attempt }}
           path: free-scribd-downloader/qa/
           if-no-files-found: warn
       - name: Upload verified release files
         uses: actions/upload-artifact@v4
         with:
-          name: windows-release
+          name: windows-release-${{ github.run_attempt }}
           path: free-scribd-downloader/release/*
           if-no-files-found: error
   publish:
@@ -122,11 +122,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: windows-release
+          name: windows-release-${{ github.run_attempt }}
           path: release
       - uses: actions/download-artifact@v4
         with:
-          name: windows-qa
+          name: windows-qa-${{ github.run_attempt }}
           path: qa
       - name: Publish verified Windows release
         env:

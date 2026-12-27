@@ -1,0 +1,92 @@
+name: Publish verified 0.6.7 Windows artifacts
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-verified-067.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  recover-publication:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7910c079154c73012e7abe1a6ee401b6ab416938
+      - name: Retrieve exact successful attempt artifacts and verify archive hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: 7910c079154c73012e7abe1a6ee401b6ab416938
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52150273648/attempts/2/jobs" --jq '.jobs[] | select(.name == "windows" and .conclusion == "success") | .id' | grep -Fx 161260558009
+          get_archive() {
+            local id="$1" digest="$2" dest="$3" name="$4"
+            local metadata
+            metadata="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id")"
+            jq -e --arg sha "$TESTED_SHA" --arg digest "sha256:$digest" --arg name "$name" '.name == $name and .digest == $digest and .workflow_run.id == 52150273648 and .workflow_run.head_sha == $sha and .expired == false' <<< "$metadata"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dest.zip"
+            echo "$digest  $dest.zip" | sha256sum -c
+            mkdir -p "$dest"
+            unzip -q "$dest.zip" -d "$dest"
+          }
+          get_archive 17992481730 c9277c7e2315aa240fd3adc2970cad0d2a76e6b80cda15b9bcf75927afd89bd3 release windows-release
+          get_archive 17991324718 6a5a493e8994e8fc9d3d8aeabb76c2e34860465750ef10978eb5a723e7ae8bdd qa windows-qa
+      - name: Publish verified Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: 7910c079154c73012e7abe1a6ee401b6ab416938
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import json;print(json.load(open("free-scribd-downloader/package.json"))["version"])')
+          tag="v$version"
+          (cd release; sha256sum -c -- *.sha256)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Version already published; increment package version before another release."
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          probe=json.loads(Path("qa/live-smoke.json").read_text())
+          assert probe["ok"] is True and probe['single']['ok'] is True and probe['bulk']['ok'] is True
+          assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
+          official=json.loads(Path("qa/official-mode-smoke.json").read_text())
+          assert official["ok"] is True and official["single"]["count"]==1 and official["bulk"]["count"]==2
+          dynamic=json.loads(Path("qa/discovery-live.json").read_text())
+          assert dynamic["ok"] is True and all(dynamic[k]["ok"] is True for k in ("single","bulk","negative"))
+          media=json.loads(Path("qa/media-live.json").read_text())
+          assert media["ok"] is True and media["podcasts"]["single"]["ok"] and media["podcasts"]["bulk"]["ok"] and media["images"]["ok"]
+          everand=json.loads(Path("qa/everand-live.json").read_text())
+          assert everand["ok"] is True and everand["dynamicShowsResolved"]>=2 and everand["dynamicEpisodesResolved"]>=1
+          assert any(x["ok"] and x.get("mode")=="complete eligible archive" and len(x.get("downloaded",[]))==x.get("all_queued") for x in everand["shows"])
+          assert json.loads(Path("qa/browser/browser-smoke.json").read_text())["podcast_all_ui"]["verified"] is True
+          scribd=probe["scribd_public_domain"]
+          notes="# Free Scribd Downloader Windows release\n\nNative Windows x64 setup and portable ZIP. No Python installation needed. Unsigned installer; SHA-256 files provided. Source tests, frozen self-test, independent real HTTPS single and bulk downloads with each PDF/DOCX/TXT result verified, installed GUI and uninstall were required to pass.\n\n"
+          notes+="Scribd public-domain probe: **"+scribd["status"]+"**. This app only downloads explicitly offered public files; no login/paywall bypass. Import permitted local documents if a Scribd page does not offer a downloadable file.\n"
+          notes+="\nNew: dynamic public official-edition search, not limited to curated IDs. Real single and bulk downloads of uncatalogued arXiv and PLOS publications, verified PDF identifier/title/author and DOCX/TXT. User confirmation is required when the source identity cannot be corroborated; negative tests prevent saving summary or editable-URL mismatches. Title search suggestions are not verified matches. Exact Scribd-uploaded bytes remain unverified. Catalog coverage is limited.\n"
+          notes+="\nNew media: official public MP3 RSS enclosures, single and bulk podcast queue; TED Talks Daily Everand examples mapped to the publisher feed, arbitrary official RSS URLs accepted; local authorized PNG/JPEG to image-only PDF; SlideShare public references and canonical Scribd embed links. No private player, preview scraping, unauthorized file or subscription bypass. Public podcast archives may be incomplete. See media-live.json for actual results and exact historical episode availability.\n"
+          notes+="\n0.6.7: dynamic Everand show and episode discovery via public page and publisher RSS corroboration, including a whole available limited-series archive downloaded in the live test, large paused queue persistence and duplicate blocking. The all-episode action covers only eligible public MP3 enclosures in the current feed, not subscriber-only episodes or music. When public catalogue metadata is missing, a unique directory/RSS candidate requires separate explicit identity confirmation; conflicting or ambiguous matches fail closed. See everand-live.json, everand-rea.json and browser-smoke.json.\n"
+          Path("release-notes.md").write_text(notes)
+          PY
+          cp qa/live-smoke.json release/
+          cp qa/official-mode-smoke.json release/
+          cp qa/discovery-live.json release/
+          cp qa/media-live.json release/
+          cp qa/everand-live.json release/
+          cp free-scribd-downloader/tests/evidence/everand-catalogue-live.json release/
+          test ! -f qa/everand-rea.json || cp qa/everand-rea.json release/
+          test ! -f qa/discovery-rea.json || cp qa/discovery-rea.json release/
+          cp qa/windows-install.json release/
+          test ! -f qa/scribd-browser-probe.json || cp qa/scribd-browser-probe.json release/
+          test ! -f qa/scribd-browser-rea.json || cp qa/scribd-browser-rea.json release/
+          test ! -f qa/rea-app.json || cp qa/rea-app.json release/
+          test ! -f qa/rea-installer.json || cp qa/rea-installer.json release/
+          cp qa/installed-self-test.json release/
+          cp qa/browser/browser-smoke.json release/
+          gh release create "$tag" release/* --target "$TESTED_SHA" --title "Free Scribd Downloader $version" --notes-file release-notes.md
