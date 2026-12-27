@@ -34,3 +34,23 @@
 
 /* Keep large full-feed queues navigable without rendering 20,000 table rows. */
 .queue-pager{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.queue-pager button{font-size:11px;border:1px solid var(--line);padding:5px 7px}.queue-pager span{white-space:nowrap}.media-dialog .dialog-foot{flex-wrap:wrap}
+
+/* Name-based podcast discovery; names and links remain separate inputs. */
+.pod-search-panel,.pod-link-panel{display:flex;flex-direction:column;gap:6px;min-width:0}
+.pod-search-panel{border:1px solid var(--line);border-radius:7px;padding:11px;background:var(--side)}
+.pod-search-controls{display:flex;align-items:stretch;gap:6px}
+.media-dialog .pod-search-controls input{flex:1;min-width:0;width:auto;margin:0;background:var(--surface)}
+.pod-search-controls select{min-width:105px;border:1px solid var(--line);border-radius:5px;background:var(--surface);padding:7px}
+.pod-search-panel p{margin:0;line-height:1.45}
+.pod-search-list{margin:0;padding:0;list-style:none;max-height:240px}
+.pod-result{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;min-width:0;border-bottom:1px solid var(--line)}
+.pod-result:last-child{border-bottom:0}
+.pod-result:focus-within{background:var(--row)}
+.pod-result .episode-info{min-width:0}
+.pod-result .episode-info strong{font-size:13px}
+.pod-result .episode-info small{line-height:1.45;overflow-wrap:anywhere}
+.pod-result .result-source{color:var(--accent-text);font-size:11px;align-self:flex-start;overflow-wrap:anywhere}
+.pod-result button{flex:none;border:1px solid var(--line);white-space:normal;max-width:145px}
+#podcastSearchBack{align-self:flex-start;border:1px solid var(--line)}
+@media(max-width:480px){.pod-search-controls{flex-wrap:wrap}.media-dialog .pod-search-controls input{flex:1 0 100%}.pod-search-controls select{flex:1}.pod-result{align-items:flex-start;gap:8px}.pod-result button{max-width:100px;font-size:11px;padding-inline:7px}.pod-search-list{max-height:205px}}
+.pod-everand-link{color:var(--accent-text);font-size:11px;align-self:flex-start}

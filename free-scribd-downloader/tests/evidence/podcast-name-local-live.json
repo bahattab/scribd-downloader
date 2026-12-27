@@ -1,0 +1,137 @@
+{
+  "observedAt": "2026-12-27T18:32:57.085145+00:00",
+  "environment": "Linux development environment, managed anonymous HTTPS transport; initial public directory name-search implementation before optional ordinary browser listing integration. Same manager, RSS resolver, downloads, Mutagen and SHA-256; no login, no private endpoint.",
+  "ok": true,
+  "queryInput": "name only",
+  "cases": [
+    {
+      "query": "Kids of Rutherford County",
+      "kind": "show",
+      "title": "The Kids of Rutherford County",
+      "show": "The Kids of Rutherford County",
+      "publisher": "Serial Productions & The New York Times",
+      "download": "all",
+      "everandCatalogueOracle": "https://www.everand.com/podcast-show/679038712/The-Kids-of-Rutherford-County",
+      "ok": true,
+      "resultCount": 1,
+      "searchPartial": false,
+      "selected": {
+        "index": 0,
+        "kind": "show",
+        "title": "The Kids of Rutherford County",
+        "show": "The Kids of Rutherford County",
+        "publisher": "Serial Productions & The New York Times",
+        "date": "",
+        "provider": "Apple Podcasts",
+        "sourceUrl": "https://podcasts.apple.com/us/podcast/the-kids-of-rutherford-county/id1707247008?uo=4",
+        "everandVerified": false
+      },
+      "feed": "https://feeds.simplecast.com/Kr7O_C5R",
+      "eligible": 2,
+      "identityConfirmationRequired": true,
+      "everandVerified": false,
+      "discoveryMethod": "public-directory-name-search",
+      "confirmationGatePassed": true,
+      "queued": 2,
+      "duplicateBlocked": 2,
+      "downloaded": [
+        {
+          "title": "Episode 1: The Egregious Video",
+          "date": "Thu, 26 Oct 2023 10:00:00 +0000",
+          "feed": "https://feeds.simplecast.com/Kr7O_C5R",
+          "bytes": 29600391,
+          "duration_seconds": 1850.02,
+          "sha256": "1cade3d7ba9e065f36fd2926be7727362b43e62a6ecdb4012c8d3b563673f48a",
+          "verified": true
+        },
+        {
+          "title": "Trailer",
+          "date": "Thu, 19 Oct 2023 00:00:00 +0000",
+          "feed": "https://feeds.simplecast.com/Kr7O_C5R",
+          "bytes": 2420763,
+          "duration_seconds": 151.29,
+          "sha256": "5fe125310dfa57a652025b5de9d53ce0abd9efe0853ad3abd3ddfc7597086657",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "query": "Planet Money",
+      "kind": "all",
+      "title": "Planet Money",
+      "show": "Planet Money",
+      "publisher": "NPR",
+      "download": "queue",
+      "everandCatalogueOracle": "https://www.everand.com/podcast-show/414107545/Planet-Money",
+      "ok": true,
+      "resultCount": 30,
+      "searchPartial": false,
+      "selected": {
+        "index": 0,
+        "kind": "show",
+        "title": "Planet Money",
+        "show": "Planet Money",
+        "publisher": "NPR",
+        "date": "",
+        "provider": "Apple Podcasts",
+        "sourceUrl": "https://podcasts.apple.com/us/podcast/planet-money/id290783428?uo=4",
+        "everandVerified": false
+      },
+      "feed": "https://feeds.npr.org/510289/podcast.xml",
+      "eligible": 354,
+      "identityConfirmationRequired": true,
+      "everandVerified": false,
+      "discoveryMethod": "public-directory-name-search",
+      "confirmationGatePassed": true,
+      "queued": 354,
+      "duplicateBlocked": 354,
+      "downloaded": []
+    },
+    {
+      "query": "The Santa Suit update",
+      "kind": "episode",
+      "title": "The Santa Suit (update)",
+      "show": "Planet Money",
+      "publisher": "NPR",
+      "date": "2026-12-23",
+      "download": "single",
+      "everandCatalogueOracle": "https://www.everand.com/podcast/1109980220/The-Santa-Suit-update",
+      "ok": true,
+      "resultCount": 1,
+      "searchPartial": false,
+      "selected": {
+        "index": 0,
+        "kind": "episode",
+        "title": "The Santa Suit (update)",
+        "show": "Planet Money",
+        "publisher": "",
+        "date": "2026-12-23",
+        "provider": "Apple Podcasts",
+        "sourceUrl": "https://podcasts.apple.com/us/podcast/the-santa-suit-update/id290783428?i=1000808962118&uo=4",
+        "everandVerified": false
+      },
+      "feed": "https://feeds.npr.org/510289/podcast.xml",
+      "eligible": 1,
+      "identityConfirmationRequired": true,
+      "everandVerified": false,
+      "discoveryMethod": "public-directory-name-search",
+      "confirmationGatePassed": true,
+      "queued": 1,
+      "duplicateBlocked": 1,
+      "downloaded": [
+        {
+          "title": "The Santa Suit (update)",
+          "date": "Wed, 23 Dec 2026 08:00:00 +0000",
+          "feed": "https://feeds.npr.org/510289/podcast.xml",
+          "bytes": 20295753,
+          "duration_seconds": 1268.48,
+          "sha256": "f2c0d805acea296454c0dc12a8c7ff06a9d39e43b12a6ed87b80241ca1b2bb32",
+          "verified": true
+        }
+      ]
+    }
+  ],
+  "invalidInputRejected": true,
+  "downloadedFiles": 3,
+  "queuedEpisodes": 357
+}

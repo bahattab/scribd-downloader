@@ -6,7 +6,7 @@ from urllib.parse import urlsplit,unquote,parse_qs,quote
 from manager import TransferManager,fixture_pdf,MAX_SIZE
 from documents import safe_name
 from image_import import images_to_pdf, MAX_IMAGE_COUNT, MAX_IMAGE_INPUT_BYTES
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.7'
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.8'
 
 def make_server(manager, port=0):
     token=secrets.token_urlsafe(32)
@@ -64,6 +64,8 @@ def make_server(manager, port=0):
                     v=json.loads(self.body(800000 if p=='/api/action' else 250000));
                     if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False))
                     elif p=='/api/podcast-preview':result=manager.preview_podcasts(v.get('url'))
+                    elif p=='/api/podcast-search':result=manager.search_podcasts(v.get('query'),v.get('kind','all'))
+                    elif p=='/api/podcast-search-preview':result=manager.preview_search_podcast(v.get('ticket'),v.get('index'))
                     elif p=='/api/podcast-add':result=manager.add_podcasts(v.get('ticket'),v.get('indices'),v.get('folder',''),v.get('authorized'),v.get('paused',False),all_episodes=v.get('all',False),identity_confirmed=v.get('identityConfirmed',False))
                     elif p=='/api/demo':result=manager.add([],v.get('formats',['pdf','docx','txt']),'Local samples',v.get('folder',''),True,local=('Local test document.pdf',fixture_pdf()))
                     elif p=='/api/action':result={'count':manager.action(v.get('action'),v.get('ids'),v.get('value'))}

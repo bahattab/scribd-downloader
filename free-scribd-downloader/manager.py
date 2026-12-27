@@ -8,6 +8,7 @@ from documents import *
 from official_sources import request_for, catalog, acquire_official
 from discovery import DiscoveryUnavailable
 from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES, norm as podcast_norm
+from podcast_search import search_podcasts, resolve_search_result
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -16,7 +17,8 @@ MAX_PODCAST_EPISODES=10_000
 MAX_PODCAST_SELECTION=100
 MAX_QUEUE_HISTORY=20_000
 PODCAST_PROVENANCE=('discoveryMethod','feedTruncated','matchedEpisodeSamples','showSource',
-                    'episodeSource','directoryPublisher','episodeDateVerified','identityConfirmationRequired')
+                    'episodeSource','directoryPublisher','episodeDateVerified','identityConfirmationRequired',
+                    'nameSearchProvider','nameSearchSource','searchProvider','everandVerified','everandListed','catalogueStatus','directoryEpisodeDateVerified')
 
 def podcast_alias_key(spec):
     # A publisher can expose the same show under different public RSS URLs.
@@ -42,7 +44,7 @@ def fixture_pdf():
 class TransferManager:
     def __init__(self,home,acquirer=acquire,default_folder=None):
         self.home=Path(home);self.home.mkdir(parents=True,exist_ok=True);self.uploads=self.home/'imports';self.uploads.mkdir(exist_ok=True)
-        self.file=self.home/'queue.json';self.lock=threading.RLock();self.running={};self.closed=False;self.acquirer=acquirer;self.logs=[];self.samples=[];self.podcast_previews={}
+        self.file=self.home/'queue.json';self.lock=threading.RLock();self.running={};self.closed=False;self.acquirer=acquirer;self.logs=[];self.samples=[];self.podcast_previews={};self.podcast_searches={}
         default=Path(default_folder) if default_folder else Path.home()/'Downloads'/'Free Scribd Downloader'
         self.settings={'folder':str(default),'workers':2,'rate':0,'retries':1,'theme':'light','language':'ar','globalPaused':False};self.jobs=[]
         if self.file.exists():
@@ -86,8 +88,29 @@ class TransferManager:
                 self.jobs.append(j);created.append(id);self.log(j,'Added to queue')
             self.save()
         return {'ids':created,'duplicates':duplicates}
+    def search_podcasts(self,query,kind='all'):
+        result=search_podcasts(query,kind);ticket=uuid.uuid4().hex
+        records=result['results']
+        with self.lock:
+            now=time.monotonic()
+            self.podcast_searches={k:v for k,v in self.podcast_searches.items() if v[0]>now}
+            while len(self.podcast_searches)>=5:self.podcast_searches.pop(next(iter(self.podcast_searches)))
+            self.podcast_searches[ticket]=(now+900,copy.deepcopy(records))
+        fields=('kind','title','show','publisher','date','provider','sourceUrl','everandVerified','everandListed','catalogueStatus','directoryProvider','directoryMatchStatus','directorySourceUrl')
+        return {**{k:result[k] for k in ('query','kind','partial','warnings','everandSearchUrl','everandSearchStatus','provider','everandVerified','catalogueStatus') if k in result},
+                'ticket':ticket,'results':[{'index':i,**{k:r[k] for k in fields if k in r}} for i,r in enumerate(records)]}
+    def preview_search_podcast(self,ticket,index):
+        if not isinstance(ticket,str) or type(index) is not int:raise ValueError('Invalid podcast search selection.')
+        with self.lock:
+            cached=self.podcast_searches.get(ticket)
+            if not cached or cached[0]<=time.monotonic():raise ValueError('Podcast search expired. Search again.')
+            if not 0<=index<len(cached[1]):raise ValueError('Invalid podcast search selection.')
+            record=copy.deepcopy(cached[1][index])
+        return self._store_podcast_preview(resolve_search_result(record))
     def preview_podcasts(self,url):
-        result=list_feed(url);ticket=uuid.uuid4().hex
+        return self._store_podcast_preview(list_feed(url))
+    def _store_podcast_preview(self,result):
+        ticket=uuid.uuid4().hex
         # The discovery layer validates publisher-declared public MP3 enclosures.
         # Do not offer explicitly music-focused items even in manual selection.
         episodes=[ep for ep in result['episodes'] if ep.get('bulkEligible') is not False and ep.get('music') is not True]
@@ -291,7 +314,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.7','officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.8','officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             j=next((j for j in self.jobs if j['id']==id),None)

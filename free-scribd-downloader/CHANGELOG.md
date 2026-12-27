@@ -1,3 +1,10 @@
+# 0.6.8
+
+- Search public podcast names directly (shows, episodes, or both), with no URL entry.
+- Public catalogue/source status, matched publisher RSS and exact episode title/date; expiring server-side search tickets and independent identity confirmation.
+- Actual name-only live download and installed user-interface verification; REA capture inspection and publication checks.
+- Preserve URL search, all-episode queue, public-source restrictions, and both languages.
+
 # 0.6.7
 
 - Automatic public Everand podcast-show and episode publisher-feed discovery; public identity corroboration, unique publisher-RSS candidates requiring explicit identity confirmation when public page metadata is missing, and rejection of ambiguous or conflicting matches.

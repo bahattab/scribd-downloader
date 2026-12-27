@@ -12,10 +12,17 @@ Object.assign(en,{podcastLink:'Everand show/episode URL or official public RSS f
 Object.assign(ar,{podcastLink:'رابط برنامج أو حلقة من Everand أو موجز RSS الرسميّ العامّ',downloadAllPodcasts:'تنزيل كلّ الحلقات المؤهَّلة',podAllScope:'الموجز بأكمله (دون تقيد بمرشِّح البحث أو الصفحة الحاليّة)',podKnownSize:'إجماليّ الأحجام المُعلَنة المعروفة',podUnknownSize:'حلقة بحجم غير معلوم',podMusicOmitted:'عناصر موسيقيّة معرَّفة صراحةً استُبعِدت',podBulkConfirm:'هل تريد إضافة كلّ الحلقات المؤهَّلة من الموجز المحمَّل إلى الطابور؟ لا يقيّد مرشِّح البحث هذا الإجراء. تُتخطّى المهامّ المكرَّرة. أكِّد أنّ جميع التسجيلات المقصودة كلاميّة عامّة ومسموح بتنزيلها، وليست موسيقى أو مواد مقيّدة.',podcastHint:'التسجيلات الكلاميّة العامّة والمسموح بها فقط. تُستبعَد العناصر الموسيقيّة المعروفة، لكنّ فحص البيانات الوصفيّة لا يضمن خلوّ التسجيلات من موسيقى محميّة. راجع الحلقات قبل إضافتها إلى الطابور.',podcastPermission:'أؤكِّد أنّني راجعت الحلقات المقصودة (بما فيها الموجز الكامل عند تنزيل الكلّ)، وأنّ لديّ الحقّ في تنزيل هذه التسجيلات الكلاميّة العامّة، وليست موسيقى أو مواد مقيّدة.',queueSelectionAll:'تحديد كلّ التنزيلات المطابقة عبر الصفحات',feedTruncatedNote:'معاينة الموجز محدودة بـ10,000 إدخال مؤهَّل؛ لا يشمل هذا الإجراء الإدخالات غير المتاحة خارج المعاينة.'});
 Object.assign(en,{podIdentityPermission:'Everand identity metadata was unavailable. I confirm that the candidate title, publisher and episode date (if shown) match the requested podcast. The Everand numeric ID has not been independently verified.',podIdentityConfirmNeeded:'Confirm the displayed candidate identity before queuing episodes.',podCandidateConfirmed:'User-confirmed directory candidate; Everand numeric ID not independently verified.'});
 Object.assign(ar,{podIdentityPermission:'تعذّر الوصول إلى بيانات هويّة Everand. أؤكِّد أنَّ عنوان المُرشَّح والناشر وتاريخ الحلقة (إن ظهر) تطابق البودكاست المطلوب. لم يُتحقَّق بصورة مستقلّة من معرّف Everand الرقميّ.',podIdentityConfirmNeeded:'أكِّد هويّة المُرشَّح المعروض قبل إضافة الحلقات إلى الطابور.',podCandidateConfirmed:'مُرشَّح من دليل البودكاست أكّد المستخدم هويّته؛ لم يُتحقَّق بصورة مستقلّة من معرّف Everand الرقميّ.'});
+Object.assign(en,{
+podSearchLabel:'Find podcasts by name',podSearchPlaceholder:'Show or episode name…',podSearchKindLabel:'Search type',podSearchAll:'All',podSearchShows:'Shows',podSearchEpisodes:'Episodes',podSearchButton:'Search',podSearching:'Searching…',podSearchHint:'Search publicly available podcasts by name without entering an Everand or RSS URL. Everand catalogue status is shown for each result.',podSearchEverandLink:'Open public Everand catalogue search',podSearchResultsLabel:'Podcast search results',podSearchResultCount:'results',podSearchNoResults:'No matching public results. Try a different name or the show title.',podSearchDirectoryFallback:'No Everand listings were verified in these results; public directory candidates are shown.',podSearchPartial:'Some directory queries were unavailable; results may be incomplete.',podSearchInvalid:'Enter a podcast or episode name (2–200 characters), not a URL.',podSearchShow:'Show',podSearchEpisode:'Episode',podSearchPublisherHint:'Publisher hint from directory',podSearchPublisherUnknown:'Publisher not supplied',podSearchDateUnknown:'Date not supplied',podSearchProvider:'Directory',podSearchUnverified:'Everand listing not verified',podSearchVerified:'Public Everand listing observed',podSearchChoose:'Load episodes',podSearchChooseOne:'Load episode',podSearchChecking:'Checking RSS…',podSearchOpenSource:'Open directory record',podSearchBack:'Back to search results',podSearchIdentityPermission:'I confirm that the displayed candidate title, publisher and episode date (if shown) match the requested podcast. The public publisher feed is checked; Everand catalogue membership is not independently verified.',podSearchIdentityPermissionVerified:'I confirm that the displayed title, publisher and episode date (if shown) match the requested podcast. I have checked the public publisher feed shown below.',podSearchBadResponse:'Invalid podcast search response. Please try again.',podSearchBadPreview:'Invalid podcast preview response. Please try again.'
+});
+Object.assign(ar,{
+podSearchLabel:'البحث بالاسم عن البودكاست',podSearchPlaceholder:'اسم البرنامج أو الحلقة…',podSearchKindLabel:'نوع البحث',podSearchAll:'الكلّ',podSearchShows:'البرامج',podSearchEpisodes:'الحلقات',podSearchButton:'بحث',podSearching:'جارٍ البحث…',podSearchHint:'ابحث بالاسم عن برامج البودكاست المتاحة علنًا دون إدخال رابط Everand أو RSS، وتظهر حالة الإدراج في فهرس Everand لكلّ نتيجة.',podSearchEverandLink:'فتح البحث في فهرس Everand العامّ',podSearchResultsLabel:'نتائج البحث عن البودكاست',podSearchResultCount:'نتيجة',podSearchNoResults:'لا توجد نتائج عامّة مطابقة. جرِّب اسمًا آخر أو عنوان البرنامج.',podSearchDirectoryFallback:'لم يُتحقَّق من أيّ إدراج في Everand ضمن هذه النتائج؛ تُعرَض مُرشَّحات من دليل البودكاست العامّ.',podSearchPartial:'تعذَّر إكمال بعض عمليات البحث في الدليل؛ قد تكون النتائج غير مكتملة.',podSearchInvalid:'أدخِل اسم برنامج أو حلقة (من حرفين إلى 200 حرف)، وليس رابطًا.',podSearchShow:'برنامج',podSearchEpisode:'حلقة',podSearchPublisherHint:'ناشر مرشَّح من الدليل',podSearchPublisherUnknown:'لم يُحدَّد الناشر',podSearchDateUnknown:'لم يُحدَّد التاريخ',podSearchProvider:'الدليل',podSearchUnverified:'لم يُتحقَّق من الإدراج في Everand',podSearchVerified:'رُصِد الإدراج العامّ في Everand',podSearchChoose:'تحميل الحلقات',podSearchChooseOne:'تحميل الحلقة',podSearchChecking:'جارٍ التحقُّق من RSS…',podSearchOpenSource:'فتح سجلّ الدليل',podSearchBack:'العودة إلى نتائج البحث',podSearchIdentityPermission:'أؤكِّد أنَّ عنوان المُرشَّح والناشر وتاريخ الحلقة (إن ظهر) تُطابق البودكاست المطلوب. يُفحَص موجز الناشر العامّ، ولم يُتحقَّق بصورة مستقلّة من الإدراج في فهرس Everand.',podSearchIdentityPermissionVerified:'أؤكِّد أنَّ العنوان والناشر وتاريخ الحلقة (إن ظهر) تُطابق البودكاست المطلوب، وأنّني راجعت موجز الناشر العامّ المعروض.',podSearchBadResponse:'استجابة البحث غير صالحة. أعِد المحاولة.',podSearchBadPreview:'استجابة معاينة البودكاست غير صالحة. أعِد المحاولة.'
+});
 $$('[data-t]').forEach(el=>{if(!en[el.dataset.t])en[el.dataset.t]=el.textContent.trim()});
 let state={jobs:[],settings:{language:'en',theme:'light',folder:'',globalPaused:false},samples:[],logs:[],speed:0},token='',lang='en',filter={kind:'status',value:'all'},selected=new Set(),tab='general',mode='url',lastState='',toastTimer,polling=false;
 let queuePage=0;const QUEUE_PAGE_SIZE=200;
 let podData=null,podSelection=new Set(),podPage=0,podGeneration=0,podLoading=false,podAdding=false,pickedImages=[],imageAdding=false;
+let podSearchData=null,podSearchGeneration=0,podSearchLoading=false,podSearchSelectedIndex=null,podPreviewSource='',podPreviewEverandObserved=false;
 const t=key=> (lang==='ar'?ar[key]:en[key])||key;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ACTIVE=new Set(['Resolving','Downloading','Converting','Pausing','Cancelling']);const BAD=new Set(['Failed','Unavailable','Partial']);
@@ -27,11 +34,22 @@ const options=[['all','≡'],['active','↓'],['queued','◷'],['paused','Ⅱ'],
 function byStatus(j,key){return key==='all'||(key==='active'?ACTIVE.has(j.status):key==='queued'?j.status==='Queued':key==='paused'?j.status==='Paused':key==='completed'?j.status==='Completed':key==='failed'?BAD.has(j.status):key==='cancelled'?j.status==='Cancelled':false)}
 function toast(message){const el=$('#toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),4200)}
 async function api(path,data,raw=false){const opts=data===undefined?{}:{method:'POST',headers:{'X-FSD-Token':token,...(raw?raw:{'Content-Type':'application/json'})},body:raw?data:JSON.stringify(data)};const r=await fetch(path,opts);const j=await r.json();if(!r.ok)throw Error(j.error||r.statusText);return j}
-function applyLanguage(){const previousLang=lang;lang=state.settings.language||'en';document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';document.body.classList.toggle('dark',state.settings.theme==='dark');$$('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));$('#lang').textContent=lang==='ar'?'English':'عربي';$('#search').placeholder=t('search');$('#addTitle').textContent=t(mode==='url'?'add':'import');$('#podFilter').placeholder=t('podFilter');$('#selectAll').setAttribute('aria-label',t('queueSelectionAll'));$('#selectAll').title=t('queueSelectionAll');if(previousLang!==lang){if($('#podcastDialog').open)renderPodEpisodes();if($('#imageDialog').open)renderImages()}}
+function applyLanguage(){const previousLang=lang;lang=state.settings.language||'en';document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';document.body.classList.toggle('dark',state.settings.theme==='dark');$$('[data-t]').forEach(el=>el.textContent=t(el.dataset.t));$('#lang').textContent=lang==='ar'?'English':'عربي';$('#search').placeholder=t('search');$('#addTitle').textContent=t(mode==='url'?'add':'import');$('#podFilter').placeholder=t('podFilter');$('#podcastSearchQuery').placeholder=t('podSearchPlaceholder');$('#podcastSearchKind').setAttribute('aria-label',t('podSearchKindLabel'));$('#podcastSearchResults').setAttribute('aria-label',t('podSearchResultsLabel'));if($('#podcastDialog').open)syncPodcastControls();$('#selectAll').setAttribute('aria-label',t('queueSelectionAll'));$('#selectAll').title=t('queueSelectionAll');if(previousLang!==lang){if($('#podcastDialog').open){renderPodcastSearchResults();renderPodEpisodes()}if($('#imageDialog').open)renderImages()}}
 function nav(){let navItem=(kind,key,label,icon,count)=>`<button class="nav-item ${filter.kind===kind&&filter.value===key?'active':''}" data-kind="${kind}" data-key="${esc(key)}"><span class="nav-icon">${icon}</span><span>${esc(label)}</span><span class="count">${count}</span></button>`;$('#statusNav').innerHTML=options.map(([k,ic])=>navItem('status',k,t(k),ic,state.jobs.filter(j=>byStatus(j,k)).length)).join('');$('#formatNav').innerHTML=['pdf','docx','txt','mp3'].map(k=>navItem('format',k,k.toUpperCase(),'▤',state.jobs.filter(j=>j.formats.includes(k)).length)).join('');const cats=[...new Set(['Uncategorized',...state.jobs.map(x=>x.category)])];$('#categoryNav').innerHTML=cats.map(k=>navItem('category',k,labelCat(k),'▱',state.jobs.filter(j=>j.category===k).length)).join('')}
 function visible(){const q=$('#search').value.trim().toLowerCase(), sort=$('#sort').value;let jobs=state.jobs.filter(j=>(filter.kind==='status'?byStatus(j,filter.value):filter.kind==='format'?j.formats.includes(filter.value):j.category===filter.value)&&(!q||[j.title,j.source,j.category,j.status].some(v=>String(v).toLowerCase().includes(q))));jobs.sort((a,b)=>sort==='name'?a.title.localeCompare(b.title):sort==='progress'?(b.progress||0)-(a.progress||0):sort==='size'?b.total-a.total:sort==='newest'?b.added-a.added:b.priority-a.priority||a.added-b.added);return jobs}
 function render(){applyLanguage();const ids=new Set(state.jobs.map(j=>j.id));selected=new Set([...selected].filter(x=>ids.has(x)));nav();const jobs=visible(),queuePages=Math.max(1,Math.ceil(jobs.length/QUEUE_PAGE_SIZE));queuePage=Math.min(queuePage,queuePages-1);const queueSlice=jobs.slice(queuePage*QUEUE_PAGE_SIZE,(queuePage+1)*QUEUE_PAGE_SIZE);$('#queuePager').hidden=queuePages===1;$('#queuePageLabel').textContent=(queuePage+1)+' / '+queuePages;$('#queuePrev').disabled=queuePage===0;$('#queueNext').disabled=queuePage+1>=queuePages;$('#viewTitle').textContent=filter.kind==='status'?t(filter.value):filter.kind==='format'?filter.value.toUpperCase():labelCat(filter.value);$('#viewSub').textContent=`${jobs.length} ${t('items')}`;$('#activeMetric').textContent=state.jobs.filter(j=>ACTIVE.has(j.status)).length;$('#completeMetric').textContent=state.jobs.filter(j=>j.status==='Completed').length;$('#speedMetric').textContent=speed(state.speed);$('#footerSpeed').textContent=speed(state.speed);$('#footerCount').textContent=`${state.jobs.length} ${t('items')}`;$('#queueState').textContent=t(state.settings.globalPaused?'stopped':'running');$('#rows').innerHTML=queueSlice.map(j=>`<tr data-id="${j.id}" class="${selected.has(j.id)?'selected':''}"><td><input class="rowcheck" type="checkbox" aria-label="Select ${esc(j.title)}" ${selected.has(j.id)?'checked':''}></td><td class="name-cell" title="${esc(j.title)}"><div class="doc-title"><span class="doc-mark">${esc(j.formats[0].toUpperCase())}</span><span dir="auto">${esc(j.title)}</span></div></td><td>${esc(j.formats.map(f=>f.toUpperCase()).join(' / '))}</td><td>${j.total?bytes(j.total):'—'}</td><td><div class="progress-cell"><div class="track ${j.status==='Completed'?'done':''} ${j.progress===null?'unknown':''}"><span style="width:${Math.max(0,Math.min(100,j.progress??35))}%"></span></div><small>${j.progress===null?'…':(j.progress||0)+'%'}</small></div></td><td title="${esc(j.message)}"><span class="status-badge ${esc(j.status)}">${esc(t(j.status))}</span></td><td>${j.speed?speed(j.speed):'—'}</td><td>${eta(j)}</td><td>${j.priority>0?'+'+j.priority:j.priority}</td><td title="${esc(j.category)}">${esc(labelCat(j.category))}</td><td>${date(j.added)}</td></tr>`).join('');$('#empty').hidden=jobs.length!==0;$('#empty strong').textContent=t(state.jobs.length?'nothing':'emptyTitle');$('#empty p').hidden=!!state.jobs.length;$('#selectedCount').textContent=`${selected.size} ${t('selected')}`;$('#selectAll').checked=jobs.length>0&&jobs.every(j=>selected.has(j.id));$('#selectAll').indeterminate=jobs.some(j=>selected.has(j.id))&&!$('#selectAll').checked;$$('[data-action]').forEach(b=>b.disabled=!selected.size);renderDetails()}
 function localizedMessage(message){if(lang!=='ar')return message;const messages={
+'Enter a podcast or episode name (2–200 characters), not a URL.':ar.podSearchInvalid,
+'Choose all, show, or episode search.':'اختر البحث عن الكلّ أو البرامج أو الحلقات.',
+'No public podcast directory was available. Try again later.':'تعذّر الوصول إلى دليل البودكاست العامّ. أعِد المحاولة لاحقًا.',
+'Podcast directory publisher does not match the selected feed.':'ناشر الدليل لا يطابق ناشر الموجز المُحدَّد.',
+'The selected directory result does not match the publisher RSS title or publisher.':'نتيجة الدليل المُحدَّدة لا تطابق عنوان موجز RSS أو ناشره.',
+'The selected episode does not match exactly one public RSS title and release date.':'لا تطابق الحلقة المُحدَّدة عنوانًا وتاريخ إصدار فريدَين في موجز RSS العامّ.',
+'The selected episode is not an eligible public spoken-word MP3 enclosure.':'الحلقة المُحدَّدة ليست مرفق MP3 كلاميًّا عامًّا ومؤهَّلًا للتنزيل.',
+'Podcast search expired. Search again.':'انتهت صلاحيّة نتائج البحث. أعِد البحث.',
+'Invalid podcast search selection.':'اختيار نتيجة البحث غير صالح.',
+'Public directory and publisher RSS title/publisher matched. Everand catalogue membership is not independently verified. Explicitly confirm the candidate identity before downloading.':'تطابق العنوان والناشر في الدليل العامّ وموجز RSS. لم يُتحقَّق بصورة مستقلّة من الإدراج في فهرس Everand. أكِّد هويّة المُرشَّح صراحةً قبل التنزيل.',
+'Public directory and publisher RSS title/publisher and exact episode title/date matched. Everand catalogue membership is not independently verified. Explicitly confirm the candidate identity before downloading.':'تطابق العنوان والناشر وعنوان الحلقة وتاريخها في الدليل العامّ وموجز RSS. لم يُتحقَّق بصورة مستقلّة من الإدراج في فهرس Everand. أكِّد هويّة المُرشَّح صراحةً قبل التنزيل.',
 'Confirm that these are authorized public spoken-word podcast downloads.':'أكِّد أنَّ هذه تنزيلات كلاميّة عامّة ومسموح بها.',
 'Select 1–100 podcast episodes.':'حدِّد من حلقة واحدة إلى 100 حلقة.',
 'Choose all episodes or selected episodes, not both.':'اختر جميع الحلقات أو الحلقات المُحدَّدة، وليس كليهما.',
@@ -89,16 +107,163 @@ function showAdd(which='url'){mode=which;$('#urlArea').hidden=which!=='url';$('#
 // Podcast selection stays separate from the normal document form. Previewing
 // only lists publisher-offered items; add sends the server's opaque ticket.
 const POD_PAGE_SIZE=25, POD_SELECT_MAX=100, IMAGE_LIMIT=50, IMAGE_BYTES_MAX=50*1024*1024;
-function clearPodcastPreview(){podGeneration++;podData=null;podLoading=false;podSelection.clear();podPage=0;$('#podFilter').value='';$('#podcastResults').hidden=true;$('#podcastError').textContent='';$('#podcastPreviewBtn').disabled=false;$('#podcastPreviewBtn').textContent=t('podcastPreview');$('#podcastSubmit').disabled=true;$('#podcastSubmitAll').disabled=true;$('#podIdentityConfirmation').hidden=true;$('#podcastIdentityConfirmed').checked=false;$('#podcastIdentityConfirmed').required=false}
-function showPodcast(){clearPodcastPreview();$('#podcastUrl').value='';$('#podcastFolder').value=state.settings.folder;$('#podcastAuthorized').checked=false;$('#podcastPaused').checked=false;$('#podcastDialog').showModal();$('#podcastUrl').focus()}
+// Search hits are display-only. Only the opaque server search ticket and
+// result index cross into RSS preview; raw client URLs/identity are not used.
+function syncPodcastControls(){
+  const busy=podAdding||podLoading||podSearchLoading;
+  $('#podcastSearchBtn').disabled=busy;
+  $('#podcastSearchBtn').textContent=t(podSearchLoading?'podSearching':'podSearchButton');
+  $('#podcastSearchKind').disabled=podAdding;
+  $('#podcastPreviewBtn').disabled=busy;
+  $('#podcastPreviewBtn').textContent=t(podLoading&&podSearchSelectedIndex===null?'loadingEpisodes':'podcastPreview');
+  $('#podcastSearchBack').disabled=busy;
+  for(const button of $$('[data-pod-result]')){
+    button.disabled=busy;
+    button.textContent=t(podLoading&&Number(button.dataset.podResult)===podSearchSelectedIndex?'podSearchChecking':button.dataset.kind==='episode'?'podSearchChooseOne':'podSearchChoose');
+  }
+  const status=$('#podcastSearchStatus');
+  status.hidden=!podSearchLoading&&!podSearchData;
+  status.textContent=podSearchLoading?t('podSearching'):podSearchData?[
+    podSearchData.results.length?podSearchData.results.length+' '+t('podSearchResultCount'):t('podSearchNoResults'),
+    podSearchData.results.length&&!podSearchData.results.some(hit=>hit.everandVerified===true)?t('podSearchDirectoryFallback'):'',
+    podSearchData.partial===true?t('podSearchPartial'):''
+  ].filter(Boolean).join(' · '):'';
+}
+function clearPodcastPreview(){
+  podGeneration++;podData=null;podLoading=false;podPreviewSource='';podPreviewEverandObserved=false;podSearchSelectedIndex=null;podSelection.clear();podPage=0;
+  $('#podFilter').value='';$('#podcastResults').hidden=true;$('#podcastSearchBack').hidden=true;$('#podcastError').textContent='';
+  $('#podcastSubmit').disabled=true;$('#podcastSubmitAll').disabled=true;
+  $('#podIdentityConfirmation').hidden=true;$('#podcastIdentityConfirmed').checked=false;$('#podcastIdentityConfirmed').required=false;
+  $('#podcastAuthorized').checked=false;
+  renderPodcastSearchResults();
+}
+function clearPodcastSearch(){
+  podSearchGeneration++;podSearchData=null;podSearchLoading=false;
+  $('#podcastSearchList').replaceChildren();$('#podcastSearchResults').hidden=true;$('#podcastEverandSearchLink').hidden=true;$('#podcastEverandSearchLink').removeAttribute('href');
+  syncPodcastControls();
+}
+function resetPodcast(){
+  clearPodcastSearch();clearPodcastPreview();
+}
+function showPodcast(){
+  resetPodcast();$('#podcastUrl').value='';$('#podcastSearchQuery').value='';$('#podcastSearchKind').value='all';
+  $('#podcastFolder').value=state.settings.folder;$('#podcastPaused').checked=false;
+  $('#podcastDialog').showModal();$('#podcastSearchQuery').focus();
+}
+function setSafePublicLink(link,value){
+  link.removeAttribute('href');
+  try{const url=new URL(value);if(url.protocol==='https:'&&!url.username&&!url.password){link.href=url.href;return true}}catch(e){}
+  return false;
+}
+function renderPodcastSearchResults(){
+  const list=$('#podcastSearchList'),section=$('#podcastSearchResults');list.replaceChildren();
+  const catalogueLink=$('#podcastEverandSearchLink');
+  catalogueLink.hidden=true;catalogueLink.removeAttribute('href');
+  try{
+    const catalogueURL=new URL(podSearchData?.everandSearchUrl);
+    if(['www.everand.com','everand.com'].includes(catalogueURL.hostname)&&catalogueURL.pathname==='/search'&&setSafePublicLink(catalogueLink,catalogueURL.href))catalogueLink.hidden=false;
+  }catch(e){}
+  section.hidden=!podSearchData?.results.length||podPreviewSource==='search';
+  if(!section.hidden)for(const hit of podSearchData.results){
+    const row=document.createElement('li');row.className='pod-result';
+    const body=document.createElement('div');body.className='episode-info';
+    const title=document.createElement('strong');title.dir='auto';title.textContent=hit.title;
+    const metadata=document.createElement('small');metadata.className='muted';metadata.dir='auto';
+    const resultKind=hit.kind==='episode'?'podSearchEpisode':'podSearchShow';
+    let published='';
+    if(hit.kind==='episode'){const d=new Date(hit.date||'');published=Number.isNaN(d.getTime())?t('podSearchDateUnknown'):d.toLocaleDateString(lang==='ar'?'ar-SA-u-ca-gregory':'en-GB',{timeZone:'UTC'})}
+    metadata.textContent=[t(resultKind),hit.kind==='episode'&&hit.show!==hit.title?hit.show:'',hit.publisher?(hit.directoryMatchStatus==='title-only-hint'?t('podSearchPublisherHint'):t('podcastPublisher'))+': '+hit.publisher:t('podSearchPublisherUnknown'),published].filter(Boolean).join(' · ');
+    const provenance=document.createElement('small');provenance.className='muted';provenance.dir='auto';
+    provenance.textContent=[hit.provider?t('podSearchProvider')+': '+hit.provider:'',t(hit.everandVerified===true?'podSearchVerified':'podSearchUnverified')].filter(Boolean).join(' · ');
+    body.append(title,metadata,provenance);
+    const source=document.createElement('a');source.className='result-source';source.target='_blank';source.rel='noopener noreferrer';source.textContent=t('podSearchOpenSource');
+    if(setSafePublicLink(source,hit.sourceUrl))body.append(source);
+    const button=document.createElement('button');button.type='button';button.dataset.podResult=String(hit.index);button.dataset.kind=hit.kind;button.setAttribute('aria-label',t(hit.kind==='episode'?'podSearchChooseOne':'podSearchChoose')+': '+hit.title);
+    button.onclick=()=>previewPodcastSearchResult(hit.index);
+    row.append(body,button);list.append(row);
+  }
+  syncPodcastControls();
+}
+async function searchPodcasts(){
+  if(podAdding||podLoading||podSearchLoading)return;
+  const query=$('#podcastSearchQuery').value.trim(),kind=$('#podcastSearchKind').value;
+  resetPodcast();$('#podcastUrl').value='';
+  if(query.length<2||query.length>200||/https?:\/\/|www\./i.test(query)){$('#podcastError').textContent=t('podSearchInvalid');return}
+  const generation=podSearchGeneration;podSearchLoading=true;syncPodcastControls();
+  try{
+    const r=await api('/api/podcast-search',{query,kind});
+    if(generation!==podSearchGeneration||!$('#podcastDialog').open)return;
+    if(typeof r.ticket!=='string'||!r.ticket||!Array.isArray(r.results))throw Error(t('podSearchBadResponse'));
+    const seen=new Set();
+    podSearchData={...r,results:r.results.filter(hit=>{
+      if(!hit||!Number.isSafeInteger(hit.index)||hit.index<0||seen.has(hit.index)||!['show','episode'].includes(hit.kind)||typeof hit.title!=='string'||!hit.title.trim())return false;
+      seen.add(hit.index);return true;
+    })};
+    renderPodcastSearchResults();
+  }catch(e){if(generation===podSearchGeneration)$('#podcastError').textContent=localizedMessage(e.message)}
+  finally{if(generation===podSearchGeneration){podSearchLoading=false;syncPodcastControls()}}
+}
+async function previewPodcastSearchResult(index){
+  if(podAdding||podLoading||podSearchLoading||!podSearchData?.ticket)return;
+  const hit=podSearchData.results.find(r=>r.index===index);
+  if(!hit)return;
+  const ticket=podSearchData.ticket;$('#podcastUrl').value='';
+  await loadPodcastPreview('/api/podcast-search-preview',{ticket,index},'search',hit);
+}
 function podcastMatches(){const q=$('#podFilter').value.trim().toLocaleLowerCase();return (podData?.episodes||[]).filter(ep=>!q||[ep.title,ep.date].some(v=>String(v??'').toLocaleLowerCase().includes(q)))}
 function podBulkSummary(){if(!podData)return '';const count=Number(podData.bulkTotal??podData.total??podData.episodes.length),known=Number(podData.knownBytes??0),unknown=Number(podData.unknownSizes??0);const size=known>=1073741824?(known/1073741824).toFixed(2)+' GiB':bytes(known);return t('podAllScope')+': '+count+' · '+t('podKnownSize')+': '+size+' · '+unknown+' '+t('podUnknownSize')}
 function podcastDate(value){if(!value)return '';const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString(lang==='ar'?'ar-SA':'en-GB')}
 function renderPodEpisodes(){if(!podData)return;const matches=podcastMatches(),pages=Math.max(1,Math.ceil(matches.length/POD_PAGE_SIZE));podPage=Math.min(podPage,pages-1);const slice=matches.slice(podPage*POD_PAGE_SIZE,(podPage+1)*POD_PAGE_SIZE), list=$('#podEpisodeList');list.replaceChildren();if(!slice.length){const p=document.createElement('p');p.className='muted list-empty';p.textContent=t('noEpisodes');list.append(p)}for(const ep of slice){const row=document.createElement('label');row.className='episode-row';const input=document.createElement('input');input.type='checkbox';input.dataset.episode=String(ep.index);input.checked=podSelection.has(ep.index);input.disabled=podAdding||(!input.checked&&podSelection.size>=POD_SELECT_MAX);input.onchange=()=>{if(input.checked){if(podSelection.size>=POD_SELECT_MAX){input.checked=false;$('#podcastError').textContent=t('maxEpisodes');return}podSelection.add(ep.index)}else podSelection.delete(ep.index);$('#podcastError').textContent='';renderPodEpisodes();list.querySelector('[data-episode="'+input.dataset.episode+'"]')?.focus()};const body=document.createElement('span');body.className='episode-info';const title=document.createElement('strong');title.dir='auto';title.textContent=String(ep.title||'');const sub=document.createElement('small');sub.className='muted';sub.dir='auto';const length=Number(ep.length);sub.textContent=[podcastDate(ep.date),Number.isFinite(length)&&length>0?bytes(length):''].filter(Boolean).join(' · ');body.append(title,sub);row.append(input,body);list.append(row)}
-$('#podPageLabel').textContent=(podPage+1)+' / '+pages;$('#podPrev').disabled=podAdding||!podPage;$('#podNext').disabled=podAdding||podPage+1>=pages;$('#podSelectPage').disabled=podAdding||!slice.length||podSelection.size>=POD_SELECT_MAX;$('#podClear').disabled=podAdding||!podSelection.size;$('#podSelected').textContent=podSelection.size+' / '+POD_SELECT_MAX+' '+t('selected');$('#podcastPreviewBtn').textContent=t(podLoading?'loadingEpisodes':'podcastPreview');const identityRequired=podData.identityConfirmationRequired===true;$('#podIdentityConfirmation').hidden=!identityRequired;$('#podcastIdentityConfirmed').required=identityRequired;const identityMissing=identityRequired&&!$('#podcastIdentityConfirmed').checked;$('#podcastSubmit').disabled=podAdding||podLoading||identityMissing||!podSelection.size;$('#podcastSubmitAll').disabled=podAdding||podLoading||identityMissing||!(podData.bulkTotal??podData.total);$('#podAllSummary').textContent=podBulkSummary();$('#podMusicNotice').hidden=!podData.excludedMusic&&!podData.feedTruncated;$('#podMusicNotice').textContent=[podData.excludedMusic?t('podMusicOmitted')+': '+podData.excludedMusic:'',podData.feedTruncated?t('feedTruncatedNote'):''].filter(Boolean).join(' · ');$('#podMappingNote').hidden=!podData.mappingNote;$('#podMappingNote').textContent=localizedMessage(podData.mappingNote||'');$('#podTotal').textContent=t('podcastTotal')+': '+String(podData.total??podData.episodes.length)+(podData.total>podData.episodes.length?' ('+podData.episodes.length+' '+t('items')+')':'')}
-async function previewPodcast(){const input=$('#podcastUrl');if(podAdding||podLoading)return;if(!input.reportValidity())return;let url;try{url=new URL(input.value.trim());if(url.protocol!=='https:')throw Error('HTTPS')}catch(e){$('#podcastError').textContent=t('publicHttps');return}clearPodcastPreview();const generation=podGeneration;podLoading=true;$('#podcastPreviewBtn').disabled=true;$('#podcastPreviewBtn').textContent=t('loadingEpisodes');try{const r=await api('/api/podcast-preview',{url:url.href});if(podGeneration!==generation||!$('#podcastDialog').open)return;if(!r.ticket||!Array.isArray(r.episodes))throw Error('Invalid podcast response');podData={...r,episodes:r.episodes.filter(ep=>Number.isSafeInteger(ep.index)&&ep.index>=0)};$('#podFeedTitle').textContent=String(r.title??'');$('#podPublisher').textContent=r.publisher?t('podcastPublisher')+': '+String(r.publisher):'';const link=$('#podFeedLink');link.removeAttribute('href');link.textContent=String(r.feed??'');try{const source=new URL(r.feed);if(source.protocol==='https:')link.href=source.href}catch(e){}$('#podcastResults').hidden=false;$('#podcastError').textContent='';renderPodEpisodes()}catch(e){if(podGeneration===generation)$('#podcastError').textContent=localizedMessage(e.message)}finally{if(podGeneration===generation){podLoading=false;$('#podcastPreviewBtn').disabled=false;$('#podcastPreviewBtn').textContent=t('podcastPreview');if(podData)renderPodEpisodes()}}}
-$('#podcast').onclick=showPodcast;$('#menuPodcasts').onclick=showPodcast;$('#podcastPreviewBtn').onclick=previewPodcast;$('#podcastUrl').oninput=clearPodcastPreview;$('#podFilter').oninput=()=>{podPage=0;renderPodEpisodes()};$('#podPrev').onclick=()=>{podPage--;renderPodEpisodes()};$('#podNext').onclick=()=>{podPage++;renderPodEpisodes()};$('#podSelectPage').onclick=()=>{const slice=podcastMatches().slice(podPage*POD_PAGE_SIZE,(podPage+1)*POD_PAGE_SIZE);for(const ep of slice){if(podSelection.size>=POD_SELECT_MAX)break;podSelection.add(ep.index)}renderPodEpisodes()};$('#podClear').onclick=()=>{podSelection.clear();renderPodEpisodes()};$('#podcastIdentityConfirmed').onchange=renderPodEpisodes;$('#podcastDialog').addEventListener('close',clearPodcastPreview);
-function setMediaBusy(dialog,busy){dialog.querySelectorAll('[data-close],input,button[data-pick]').forEach(el=>el.disabled=busy);if(dialog.id==='podcastDialog')dialog.querySelector('#podcastPreviewBtn').disabled=busy||podLoading}
+$('#podPageLabel').textContent=(podPage+1)+' / '+pages;$('#podPrev').disabled=podAdding||!podPage;$('#podNext').disabled=podAdding||podPage+1>=pages;$('#podSelectPage').disabled=podAdding||!slice.length||podSelection.size>=POD_SELECT_MAX;$('#podClear').disabled=podAdding||!podSelection.size;$('#podSelected').textContent=podSelection.size+' / '+POD_SELECT_MAX+' '+t('selected');syncPodcastControls();const identityRequired=podData.identityConfirmationRequired===true;$('#podIdentityConfirmation').hidden=!identityRequired;$('#podcastIdentityConfirmed').required=identityRequired;const identityKey=podPreviewSource==='search'?(podPreviewEverandObserved?'podSearchIdentityPermissionVerified':'podSearchIdentityPermission'):'podIdentityPermission';$('#podIdentityPermissionText').dataset.t=identityKey;$('#podIdentityPermissionText').textContent=t(identityKey);const identityMissing=identityRequired&&!$('#podcastIdentityConfirmed').checked;$('#podcastSubmit').disabled=podAdding||podLoading||identityMissing||!podSelection.size;$('#podcastSubmitAll').disabled=podAdding||podLoading||identityMissing||!(podData.bulkTotal??podData.total);$('#podAllSummary').textContent=podBulkSummary();$('#podMusicNotice').hidden=!podData.excludedMusic&&!podData.feedTruncated;$('#podMusicNotice').textContent=[podData.excludedMusic?t('podMusicOmitted')+': '+podData.excludedMusic:'',podData.feedTruncated?t('feedTruncatedNote'):''].filter(Boolean).join(' · ');$('#podMappingNote').hidden=!podData.mappingNote;$('#podMappingNote').textContent=localizedMessage(podData.mappingNote||'');$('#podTotal').textContent=t('podcastTotal')+': '+String(podData.total??podData.episodes.length)+(podData.total>podData.episodes.length?' ('+podData.episodes.length+' '+t('items')+')':'')}
+async function loadPodcastPreview(path,payload,source,hit=null){
+  clearPodcastPreview();
+  const generation=podGeneration;podLoading=true;podSearchSelectedIndex=hit?.index??null;syncPodcastControls();
+  try{
+    const r=await api(path,payload);
+    if(podGeneration!==generation||!$('#podcastDialog').open)return;
+    if(typeof r.ticket!=='string'||!r.ticket||!Array.isArray(r.episodes))throw Error(t('podSearchBadPreview'));
+    podData={...r,episodes:r.episodes.filter(ep=>ep&&Number.isSafeInteger(ep.index)&&ep.index>=0)};
+    podPreviewSource=source;podPreviewEverandObserved=hit?.everandVerified===true;
+    $('#podFeedTitle').textContent=String(r.title??'');
+    $('#podPublisher').textContent=r.publisher?t('podcastPublisher')+': '+String(r.publisher):'';
+    const link=$('#podFeedLink');link.textContent=String(r.feed??'');setSafePublicLink(link,r.feed);
+    $('#podcastResults').hidden=false;$('#podcastSearchBack').hidden=source!=='search';$('#podcastError').textContent='';
+    if(hit?.kind==='episode'&&podData.episodes.length===1)podSelection.add(podData.episodes[0].index);
+    renderPodcastSearchResults();renderPodEpisodes();
+  }catch(e){if(podGeneration===generation)$('#podcastError').textContent=localizedMessage(e.message)}
+  finally{if(podGeneration===generation){
+    podLoading=false;podSearchSelectedIndex=null;syncPodcastControls();
+    if(podData){renderPodEpisodes();if(source==='search')$('#podcastSearchBack').focus()}else if(hit)$('#podcastSearchList [data-pod-result="'+String(hit.index)+'"]')?.focus();
+  }}
+}
+async function previewPodcast(){
+  const input=$('#podcastUrl');if(podAdding||podLoading||podSearchLoading)return;
+  if(!input.reportValidity())return;
+  let url;try{url=new URL(input.value.trim());if(url.protocol!=='https:'||url.username||url.password)throw Error('HTTPS')}
+  catch(e){$('#podcastError').textContent=t('publicHttps');return}
+  clearPodcastSearch();await loadPodcastPreview('/api/podcast-preview',{url:url.href},'url');
+}
+$('#podcast').onclick=showPodcast;
+$('#menuPodcasts').onclick=showPodcast;
+$('#podcastPreviewBtn').onclick=previewPodcast;
+$('#podcastSearchBtn').onclick=searchPodcasts;
+$('#podcastSearchQuery').oninput=()=>{$('#podcastUrl').value='';resetPodcast()};
+$('#podcastSearchKind').onchange=()=>{$('#podcastUrl').value='';resetPodcast()};
+$('#podcastUrl').oninput=resetPodcast;
+$('#podcastSearchQuery').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();searchPodcasts()}};
+$('#podcastUrl').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();previewPodcast()}};
+$('#podcastSearchBack').onclick=()=>{clearPodcastPreview();$('#podcastSearchList [data-pod-result]')?.focus()};
+$('#podFilter').oninput=()=>{podPage=0;renderPodEpisodes()};
+$('#podPrev').onclick=()=>{podPage--;renderPodEpisodes()};
+$('#podNext').onclick=()=>{podPage++;renderPodEpisodes()};
+$('#podSelectPage').onclick=()=>{const slice=podcastMatches().slice(podPage*POD_PAGE_SIZE,(podPage+1)*POD_PAGE_SIZE);for(const ep of slice){if(podSelection.size>=POD_SELECT_MAX)break;podSelection.add(ep.index)}renderPodEpisodes()};
+$('#podClear').onclick=()=>{podSelection.clear();renderPodEpisodes()};
+$('#podcastIdentityConfirmed').onchange=renderPodEpisodes;
+$('#podcastDialog').addEventListener('close',resetPodcast);
+function setMediaBusy(dialog,busy){
+  dialog.querySelectorAll('[data-close],input,button[data-pick]').forEach(el=>el.disabled=busy);
+  if(dialog.id==='podcastDialog')syncPodcastControls();
+}
 function resultToast(r){return t('addedResult')+': '+r.ids.length+(r.duplicates?' · '+r.duplicates+' '+t('duplicates'):'')}
 $('#podcastForm').onsubmit=async e=>{e.preventDefault();if(podAdding)return;const all=e.submitter?.id==='podcastSubmitAll';if(!podData?.ticket||(all?!(podData.bulkTotal??podData.total):!podSelection.size)){$('#podcastError').textContent=t('needPreview');return}if(!$('#podcastAuthorized').checked)return;if(podData.identityConfirmationRequired===true&&!$('#podcastIdentityConfirmed').checked){$('#podcastError').textContent=t('podIdentityConfirmNeeded');return}if(all&&!confirm(t('podBulkConfirm')+'\n\n'+podBulkSummary()))return;const payload={ticket:podData.ticket,...(all?{all:true}:{indices:podData.episodes.filter(ep=>podSelection.has(ep.index)).map(ep=>ep.index)}),folder:$('#podcastFolder').value,authorized:true,identityConfirmed:podData.identityConfirmationRequired===true&&$('#podcastIdentityConfirmed').checked,paused:$('#podcastPaused').checked};podAdding=true;setMediaBusy($('#podcastDialog'),true);renderPodEpisodes();$('#podcastError').textContent='';try{const r=await api('/api/podcast-add',payload);$('#podcastDialog').close();filter={kind:'status',value:'all'};queuePage=0;toast(resultToast(r));await refresh();render()}catch(e){$('#podcastError').textContent=localizedMessage(e.message)}finally{podAdding=false;setMediaBusy($('#podcastDialog'),false);if(podData)renderPodEpisodes()}};
 $('#podcastDialog').addEventListener('cancel',e=>{if(podAdding)e.preventDefault()});

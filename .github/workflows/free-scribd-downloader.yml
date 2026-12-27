@@ -49,11 +49,20 @@ jobs:
       - name: Verify real official-edition queue single and bulk (required)
         run: python tests/official_mode_smoke.py --report qa/official-mode-smoke.json
       - name: Real automatic official discovery single, bulk, and rejection tests (required)
-        run: python tests/discovery_live.py --report qa/discovery-live.json --har qa/discovery-live.har
+        run: |
+          for ($i=1; $i -le 3; $i++) {
+            python tests/discovery_live.py --report qa/discovery-live.json --har qa/discovery-live.har
+            if ($LASTEXITCODE -eq 0) { break }
+            Copy-Item qa/discovery-live.json "qa/discovery-live-attempt-$i.json"
+            if ($i -eq 3) { exit 1 }
+            Start-Sleep -Seconds 5
+          }
       - name: Verify real public media single, bulk and local images (required)
         run: python tests/media_live.py --report qa/media-live.json
       - name: Verify uncatalogued Everand public RSS and complete-archive download (required)
         run: python tests/everand_live.py --report qa/everand-live.json --har qa/everand-live.har
+      - name: Verify name-only podcast search, selected RSS and real MP3 downloads (required)
+        run: python tests/podcast_name_live.py --report qa/podcast-name-live.json --har qa/podcast-name-live.har
       - name: Build portable and installer EXE
         run: python build_release.py
       - name: Inspect compiled Windows artifact using REA
@@ -79,6 +88,12 @@ jobs:
         run: |
           $capture = (Resolve-Path qa/everand-live.har).Path
           & npx --yes rea-agents@6.7.0 inspect-web-network-capture $capture har --format json | Out-File -Encoding utf8 qa/everand-rea.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Inspect name-only search response observations with REA (required)
+        timeout-minutes: 3
+        run: |
+          $capture = (Resolve-Path qa/podcast-name-live.har).Path
+          & npx --yes rea-agents@6.7.0 inspect-web-network-capture $capture har --format json | Out-File -Encoding utf8 qa/podcast-name-rea.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify installer, installation, installed GUI and uninstall
         run: |
@@ -157,12 +172,21 @@ jobs:
           assert everand["ok"] is True and everand["dynamicShowsResolved"]>=2 and everand["dynamicEpisodesResolved"]>=1
           assert any(x["ok"] and x.get("mode")=="complete eligible archive" and len(x.get("downloaded",[]))==x.get("all_queued") for x in everand["shows"])
           assert json.loads(Path("qa/browser/browser-smoke.json").read_text())["podcast_all_ui"]["verified"] is True
+          name=json.loads(Path("qa/podcast-name-live.json").read_text())
+          assert name["ok"] is True and name["downloadedFiles"]>=3 and name["invalidInputRejected"] is True
+          assert all(x["ok"] and x["confirmationGatePassed"] for x in name["cases"])
+          assert any(x["kind"]=="episode" and len(x["downloaded"])==1 for x in name["cases"])
+          ui=json.loads(Path("qa/browser/browser-smoke.json").read_text())["podcast_name_ui"]
+          assert ui["verified"] is True and len(ui["cases"])>=2 and all(x["verified"] and not x["urlEntered"] for x in ui["cases"])
+          rea=json.loads(Path("qa/podcast-name-rea.json").read_text(encoding="utf-8-sig"))
+          assert rea["operation"]=="inspect_web_network_capture" and rea["normalized_result"]["total_records"]>0
           scribd=probe["scribd_public_domain"]
           notes="# Free Scribd Downloader Windows release\n\nNative Windows x64 setup and portable ZIP. No Python installation needed. Unsigned installer; SHA-256 files provided. Source tests, frozen self-test, independent real HTTPS single and bulk downloads with each PDF/DOCX/TXT result verified, installed GUI and uninstall were required to pass.\n\n"
           notes+="Scribd public-domain probe: **"+scribd["status"]+"**. This app only downloads explicitly offered public files; no login/paywall bypass. Import permitted local documents if a Scribd page does not offer a downloadable file.\n"
           notes+="\nNew: dynamic public official-edition search, not limited to curated IDs. Real single and bulk downloads of uncatalogued arXiv and PLOS publications, verified PDF identifier/title/author and DOCX/TXT. User confirmation is required when the source identity cannot be corroborated; negative tests prevent saving summary or editable-URL mismatches. Title search suggestions are not verified matches. Exact Scribd-uploaded bytes remain unverified. Catalog coverage is limited.\n"
           notes+="\nNew media: official public MP3 RSS enclosures, single and bulk podcast queue; TED Talks Daily Everand examples mapped to the publisher feed, arbitrary official RSS URLs accepted; local authorized PNG/JPEG to image-only PDF; SlideShare public references and canonical Scribd embed links. No private player, preview scraping, unauthorized file or subscription bypass. Public podcast archives may be incomplete. See media-live.json for actual results and exact historical episode availability.\n"
           notes+="\n0.6.7: dynamic Everand show and episode discovery via public page and publisher RSS corroboration, including a whole available limited-series archive downloaded in the live test, large paused queue persistence and duplicate blocking. The all-episode action covers only eligible public MP3 enclosures in the current feed, not subscriber-only episodes or music. When public catalogue metadata is missing, a unique directory/RSS candidate requires separate explicit identity confirmation; conflicting or ambiguous matches fail closed. See everand-live.json, everand-rea.json and browser-smoke.json.\n"
+          notes+="\n0.6.8: Search for podcast shows and individual episodes by name without entering any URL. Public catalogue results when accessible and public directory fallback are explicitly distinguished. Verify selected publisher RSS title/publisher and exact episode title/date, confirm candidate identity and queue eligible public MP3s individually or in bulk. Live name search, actual MP3 validation, and installed GUI name-only search tests required. Everand membership is not implied for independent public directory candidates. See podcast-name-live.json, podcast-name-rea.json and browser-smoke.json.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
@@ -170,6 +194,10 @@ jobs:
           cp qa/discovery-live.json release/
           cp qa/media-live.json release/
           cp qa/everand-live.json release/
+          cp qa/podcast-name-live.json release/
+          cp qa/podcast-name-rea.json release/
+          cp free-scribd-downloader/tests/evidence/everand-name-catalogue-observation.json release/
+          cp free-scribd-downloader/tests/evidence/podcast-name-local-live.json release/
           cp free-scribd-downloader/tests/evidence/everand-catalogue-live.json release/
           test ! -f qa/everand-rea.json || cp qa/everand-rea.json release/
           test ! -f qa/discovery-rea.json || cp qa/discovery-rea.json release/

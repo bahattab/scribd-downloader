@@ -1,0 +1,209 @@
+{
+  "ordinary_public_browser": {
+    "search_query": "Planet Money",
+    "search_url": "https://www.everand.com/search?query=Planet+Money&content_type=podcasts&page=1",
+    "rendered_pagination_text": "1 - 40 of 8,959 results for \"planet money\"",
+    "login_used": false,
+    "visible_result_samples": [
+      {
+        "title": "Planet Money",
+        "kind": "show",
+        "url": "https://www.everand.com/podcast-show/414107545/Planet-Money"
+      },
+      {
+        "title": "Planet Money Summer School",
+        "kind": "show",
+        "url": "https://www.everand.com/podcast-show/591556955/Planet-Money-Summer-School"
+      },
+      {
+        "title": "The Indicator from Planet Money",
+        "kind": "show",
+        "url": "https://www.everand.com/podcast-show/414107592/The-Indicator-from-Planet-Money"
+      },
+      {
+        "title": "The Santa Suit (update)",
+        "kind": "episode",
+        "url": "https://www.everand.com/podcast/1109980220/The-Santa-Suit-update"
+      }
+    ],
+    "notes": "Rendered visible results after submitting search and selecting Podcasts filter; initial direct HTML is not sufficient.",
+    "additional_exact_query_runs": [
+      {
+        "query": "Kids of Rutherford County",
+        "url": "https://www.everand.com/search?query=Kids+of+Rutherford+County&content_type=podcasts&page=1",
+        "login_used": false,
+        "rank_1": {
+          "title": "The Kids of Rutherford County",
+          "kind": "show",
+          "url": "https://www.everand.com/podcast-show/679038712/The-Kids-of-Rutherford-County",
+          "visible_card_episode_count": 5
+        },
+        "rank_2": {
+          "title": "Episode 1: The Egregious Video",
+          "visible_title_contains_truncated_synopsis": true,
+          "kind": "episode",
+          "url": "https://www.everand.com/podcast/680249760/Episode-1-The-Egregious-Video-A-police-officer-in-Rutherford-County-Tenn-sees-a-video-of-little-kids-fighting-and-decides-to-investigate-This-l"
+        }
+      },
+      {
+        "query": "The Santa Suit update",
+        "url": "https://www.everand.com/search?query=The+Santa+Suit+update&content_type=podcasts&page=1",
+        "login_used": false,
+        "rank_1": {
+          "title": "The Santa Suit (update)",
+          "kind": "episode",
+          "url": "https://www.everand.com/podcast/1109980220/The-Santa-Suit-update"
+        }
+      }
+    ],
+    "observed_dom": {
+      "card": "article[data-e2e=\"cell\"]",
+      "anchor": "article[data-e2e=\"cell\"] > a[href]",
+      "title": "p[data-e2e=\"title\"]",
+      "show_anchor_html": "<a class=\"FluidCell-module_linkOverlay__v8dDs\" href=\"https://www.everand.com/podcast-show/414107545/Planet-Money\" target=\"_self\"><span class=\"visually_hidden\">Planet Money</span></a>",
+      "episode_anchor_html": "<a class=\"FluidCell-module_linkOverlay__v8dDs\" href=\"https://www.everand.com/podcast/1109980220/The-Santa-Suit-update\" target=\"_self\"><span class=\"visually_hidden\">The Santa Suit (update)</span></a>",
+      "show_title_html": "<p class=\"Metadata-module_title__zZtUI\" data-e2e=\"title\">Planet Money</p>",
+      "publisher_date_parent_visible": "No reliable publisher, parent show or date in actual cards; show counts visible. Episode byline link may have no label and point to /search/podcast-series/933 (not direct show).",
+      "local_headless_runtime": "Not established: /usr/bin/chromium wrapper present but /usr/lib/chromium/chromium and /opt/google/chrome/chrome absent."
+    }
+  },
+  "direct_anonymous_html": [
+    {
+      "query": "Planet Money",
+      "url": "https://www.everand.com/search?query=Planet+Money&content_type=podcasts&page=1",
+      "status": 200,
+      "bytes": 1171040,
+      "sha256": "b8b2865c2e5ef03754bc89c1afe258d0bbe2e8f4d1134245cfa93441dfc9b4f9",
+      "podcast_anchors": 0,
+      "all_anchors": 60
+    },
+    {
+      "query": "The Santa Suit update",
+      "url": "https://www.everand.com/search?query=The+Santa+Suit+update&content_type=podcasts&page=1",
+      "status": 200,
+      "bytes": 1171074,
+      "sha256": "8e47c63b7df503e34422cc87c16a7cbdfb7f87db6fed54888be15e7f465148ee",
+      "podcast_anchors": 0,
+      "all_anchors": 60
+    },
+    {
+      "query": "Kids of Rutherford County",
+      "url": "https://www.everand.com/search?query=Kids+of+Rutherford+County&content_type=podcasts&page=1",
+      "status": 200,
+      "bytes": 1171086,
+      "sha256": "65af8b1e3905c53ededea292407e5c73de2510432e0b83175a5d6110faeb446a",
+      "podcast_anchors": 0,
+      "all_anchors": 60
+    }
+  ],
+  "directory_metadata": [
+    {
+      "query": "Kids of Rutherford County",
+      "entity": "podcast",
+      "status": 200,
+      "url": "https://itunes.apple.com/search?term=Kids+of+Rutherford+County&media=podcast&entity=podcast&limit=50",
+      "sha256": "0e5ae9890c2da57539fc0aafdbc8a6dd3543bd9143c7c98bb0bc7c693424b034",
+      "count": 1,
+      "size": 1718,
+      "first_result": {
+        "kind": "podcast",
+        "trackName": "The Kids of Rutherford County",
+        "collectionName": "The Kids of Rutherford County",
+        "artistName": "Serial Productions & The New York Times",
+        "releaseDate": "2023-11-09T11:00:00Z",
+        "feedUrl": "https://feeds.simplecast.com/Kr7O_C5R",
+        "trackViewUrl": "https://podcasts.apple.com/us/podcast/the-kids-of-rutherford-county/id1707247008?uo=4"
+      }
+    },
+    {
+      "query": "Planet Money",
+      "entity": "podcast",
+      "status": 200,
+      "url": "https://itunes.apple.com/search?term=Planet+Money&media=podcast&entity=podcast&limit=50",
+      "sha256": "630d4bb9f71789df4226ea9780b78cfb2bcea81082168d198bbf8c42225db35e",
+      "count": 10,
+      "size": 16058,
+      "first_result": {
+        "kind": "podcast",
+        "trackName": "Planet Money",
+        "collectionName": "Planet Money",
+        "artistName": "NPR",
+        "releaseDate": "2026-12-25T21:00:00Z",
+        "feedUrl": "https://feeds.npr.org/510289/podcast.xml",
+        "trackViewUrl": "https://podcasts.apple.com/us/podcast/planet-money/id290783428?uo=4"
+      }
+    },
+    {
+      "query": "Hidden Brain",
+      "entity": "podcast",
+      "status": 200,
+      "url": "https://itunes.apple.com/search?term=Hidden+Brain&media=podcast&entity=podcast&limit=50",
+      "sha256": "a3da3b0f9680195f7674229d7b09b6ec884fa20fe3cf3d5ad942ef91bf916bda",
+      "count": 5,
+      "size": 8742,
+      "first_result": {
+        "kind": "podcast",
+        "trackName": "Hidden Brain",
+        "collectionName": "Hidden Brain",
+        "artistName": "Hidden Brain, Shankar Vedantam",
+        "releaseDate": "2026-12-28T06:00:00Z",
+        "feedUrl": "https://feeds.simplecast.com/kwWc0lhf",
+        "trackViewUrl": "https://podcasts.apple.com/us/podcast/hidden-brain/id1028908750?uo=4"
+      }
+    },
+    {
+      "query": "The Egregious Video",
+      "entity": "podcastEpisode",
+      "status": 200,
+      "url": "https://itunes.apple.com/search?term=The+Egregious+Video&media=podcast&entity=podcastEpisode&limit=50",
+      "sha256": "7998850864ff95825f3ef5dad00e05fa66d0417045f7ad37ee7b63871b78847d",
+      "count": 37,
+      "size": 92412,
+      "first_result": {
+        "kind": "podcast-episode",
+        "trackName": "Episode 1: The Egregious Video",
+        "collectionName": "The Kids of Rutherford County",
+        "artistName": null,
+        "releaseDate": "2023-10-26T10:00:00Z",
+        "feedUrl": "https://feeds.simplecast.com/Kr7O_C5R",
+        "trackViewUrl": "https://podcasts.apple.com/us/podcast/episode-1-the-egregious-video/id1707247008?i=1000632681557&uo=4"
+      }
+    },
+    {
+      "query": "The Santa Suit update",
+      "entity": "podcastEpisode",
+      "status": 200,
+      "url": "https://itunes.apple.com/search?term=The+Santa+Suit+update&media=podcast&entity=podcastEpisode&limit=50",
+      "sha256": "57b3b2aae2719ccaeb7f9770f6d11cb3e93fcf9d5fe98d2ed2538483b72df27e",
+      "count": 36,
+      "size": 92389,
+      "first_result": {
+        "kind": "podcast-episode",
+        "trackName": "The Santa Suit (update)",
+        "collectionName": "Planet Money",
+        "artistName": null,
+        "releaseDate": "2026-12-23T08:00:00Z",
+        "feedUrl": "https://feeds.npr.org/510289/podcast.xml",
+        "trackViewUrl": "https://podcasts.apple.com/us/podcast/the-santa-suit-update/id290783428?i=1000808962118&uo=4"
+      }
+    },
+    {
+      "query": "Planet Money",
+      "entity": "podcastEpisode",
+      "status": 200,
+      "url": "https://itunes.apple.com/search?term=Planet+Money&media=podcast&entity=podcastEpisode&limit=50",
+      "sha256": "254631f0e6ded8884bd77a9e60334dcbc7f21601f5abd9a9b7fac48b306bb23c",
+      "count": 47,
+      "size": 186407,
+      "first_result": {
+        "kind": "podcast-episode",
+        "trackName": "The most economic holiday movie (Classic)",
+        "collectionName": "Planet Money",
+        "artistName": null,
+        "releaseDate": "2026-12-25T21:00:00Z",
+        "feedUrl": "https://feeds.npr.org/510289/podcast.xml",
+        "trackViewUrl": "https://podcasts.apple.com/us/podcast/the-most-economic-holiday-movie-classic/id290783428?i=1000809176667&uo=4"
+      }
+    }
+  ]
+}

@@ -599,6 +599,74 @@ def run_test(args, scratch, out, report):
                          "queue_ignored_search_filter":True,"candidate_confirmation":candidate_confirmation}
                     record("Installed UI dynamically resolves an uncatalogued Everand show and queues its full eligible public RSS with one action")
 
+                    # Name-only search through the installed engine. Assert the
+                    # real public search response, select a visible candidate,
+                    # verify publisher RSS, then queue without entering any URL.
+                    name_ui=[]
+                    for query,kind,wanted_show,wanted_title,wanted_publisher in (
+                        ("Kids of Rutherford County","show","The Kids of Rutherford County","The Kids of Rutherford County","Serial Productions & The New York Times"),
+                        ("The Santa Suit update","episode","Planet Money","The Santa Suit (update)","NPR"),
+                    ):
+                        page.locator("#podcast").click()
+                        expect(page.locator("#podcastDialog")).to_be_visible()
+                        expect(page.locator("#podcastUrl")).to_have_value("")
+                        page.locator("#podcastSearchQuery").fill(query)
+                        page.locator("#podcastSearchKind").select_option(kind)
+                        with page.expect_response(lambda r:r.url==url+"/api/podcast-search" and
+                                                  r.request.method=="POST",timeout=120_000) as search_resp:
+                            page.locator("#podcastSearchBtn").click()
+                        assert search_resp.value.status==200,search_resp.value.json()
+                        search_data=search_resp.value.json()
+                        assert search_data["query"]==query and search_data["results"]
+                        matches=[r for r in search_data["results"] if r["kind"]==kind
+                                 and pod_norm(r["title"])==pod_norm(wanted_title)
+                                 and (not r.get("show") or pod_norm(r["show"])==pod_norm(wanted_show))
+                                 and (not r.get("publisher") or pod_norm(r["publisher"])==pod_norm(wanted_publisher))]
+                        assert matches,search_data
+                        chosen_name=matches[0]
+                        expect(page.locator("#podcastSearchResults")).to_be_visible()
+                        choose_button=page.locator(f'button[data-pod-result="{chosen_name["index"]}"]')
+                        expect(choose_button).to_be_visible()
+                        page.screenshot(path=str(out / f"14-name-search-{kind}.png"))
+                        with page.expect_response(lambda r:r.url==url+"/api/podcast-search-preview" and
+                                                  r.request.method=="POST",timeout=120_000) as search_preview_resp:
+                            choose_button.click()
+                        assert search_preview_resp.value.status==200,search_preview_resp.value.json()
+                        name_preview=search_preview_resp.value.json()
+                        assert pod_norm(name_preview["title"])==pod_norm(wanted_show)
+                        assert pod_norm(name_preview["publisher"])==pod_norm(wanted_publisher)
+                        assert name_preview["total"]>0
+                        expect(page.locator("#podcastResults")).to_be_visible()
+                        expect(page.locator("#podFeedLink")).to_have_attribute("href",name_preview["feed"])
+                        expect(page.locator("#podcastUrl")).to_have_value("")
+                        if kind=="episode":
+                            assert name_preview["total"]==1
+                            assert pod_norm(name_preview["episodes"][0]["title"])==pod_norm(wanted_title)
+                            assert parsedate_to_datetime(name_preview["episodes"][0]["date"]).date().isoformat()=="2026-12-23"
+                        page.locator("#podcastAuthorized").check()
+                        page.locator("#podcastPaused").check()
+                        if name_preview.get("identityConfirmationRequired"):
+                            expect(page.locator("#podcastSubmitAll")).to_be_disabled()
+                            page.locator("#podcastIdentityConfirmed").check()
+                        page.screenshot(path=str(out / f"15-name-preview-{kind}.png"))
+                        page.locator("#podcastSubmitAll").click()
+                        expect(page.locator("#podcastDialog")).not_to_be_visible(timeout=30_000)
+                        n=name_preview["total"]
+                        added=await_jobs(lambda js:len(js)==5+n and sum(j["sourceType"]=="podcast" for j in js)==n,
+                                         "name-search queue completed")
+                        new=[j for j in added if j["sourceType"]=="podcast"]
+                        assert all(j["status"]=="Paused" and j["attempt"]==0 and j["podcast"]["feed"]==name_preview["feed"] for j in new)
+                        name_ui.append({"query":query,"kind":kind,"title":wanted_title,"resultCount":len(search_data["results"]),
+                                        "provider":chosen_name.get("provider"),"everandVerified":chosen_name.get("everandVerified",False),
+                                        "queued":n,"verified":True,"urlEntered":False})
+                        page.locator("#formatNav [data-key=mp3]").click()
+                        page.locator("#selectAll").check()
+                        page.locator("[data-action=remove]").first.click()
+                        await_jobs(lambda js:len(js)==5,"remove name-search QA jobs")
+                        page.locator("#statusNav [data-key=all]").click()
+                    report["podcast_name_ui"]={"verified":True,"cases":name_ui}
+                    record("Installed UI independently searches show and episode names, verifies their public RSS and queues with no URL input")
+
                     assert errors == [], f"Browser errors: {errors}"
                     record("No JavaScript or browser console errors before shutdown")
                     shutting_down[0] = True
