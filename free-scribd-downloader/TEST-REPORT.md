@@ -1,3 +1,7 @@
+# v0.6.10 verification
+
+The additional ordinary Chromium diagnostic on Windows observed exactly `Client Challenge` as the public document title on both the direct search and public podcasts landing route (HTTP 200, zero visible articles). This is not a successful catalogue response. The independent cloud browser normal public search remained accessible, including the all-language filter, distinct pages and Arabic results. The correction explicitly detects the challenge and validates the first-page canonical URL observed without page=1; no access bypass is attempted. The release includes the redacted diagnostic and separate live projection evidence.
+
 # v0.6.9 verification
 
 Source suite: 87 tests passed during development; source self-test 7/7; JavaScript syntax and isolated UI state checks passed. The source suite exercises direct pagination without title-only dropping, language URL validation, independent directory page bounds, browser state/diagnostics, and selection safety. The local environment lacks a working Chromium executable; the separate ordinary public browser observation records real manual public search pages, all-language filter and Arabic results (see `tests/evidence/everand-catalogue-v069-observation.json`). It does not establish the packaged renderer's live availability.

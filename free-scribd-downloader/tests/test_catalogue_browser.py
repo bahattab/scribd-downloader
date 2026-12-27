@@ -44,6 +44,78 @@ class RendererTrustTests(unittest.TestCase):
             self.assertEqual(cb.render_public_catalogue(url()+'&unsafe=extra')['status'], 'invalid-url')
             paths.assert_not_called()
 
+    def test_final_public_route_can_omit_first_page_only(self):
+        observed = ('https://www.everand.com/search?query=001+In+the+Beginning&content_type=podcasts'
+                    '&ct_lang=0&filters=%7B%22language%22%3A%5B%220%22%5D%7D')
+        first = cb._url_parts(url(1,'001 In the Beginning'))
+        later = cb._url_parts(url(2,'001 In the Beginning'))
+        self.assertEqual(cb._final_url_parts(observed),('001 In the Beginning',1,True,False))
+        self.assertTrue(cb._same_search(observed,first))
+        self.assertFalse(cb._same_search(observed,later))
+        with self.assertRaises(ValueError):
+            cb._url_parts(observed) # do NOT loosen explicit navigation URL
+        raw = observation(url=observed, visibleCards=40,
+                          paginationText='1 - 40 of 167 results for "001 In the Beginning"',
+                          cards=[{'title':'001- In the Beginning',
+                                  'url':'https://www.everand.com/podcast/418268471/001-In-the-Beginning'}])
+        self.assertEqual(cb._state(raw,first)[0:2],('success',raw['cards']))
+        self.assertEqual(cb._state(raw,later)[0],'pending')
+
+    def test_final_filter_json_normalization_is_semantic_but_exact(self):
+        semantic = url().replace('%7B%22language%22%3A%5B%220%22%5D%7D',
+                                 '%7B+%22language%22%3A+%5B+%220%22+%5D+%7D')
+        wanted = cb._url_parts(url())
+        self.assertTrue(cb._same_search(semantic,wanted))
+        for bad in (url()+'&additional=private', url().replace('ct_lang=0','ct_lang=1'),
+                    url().replace('%220%22','%22en%22'),
+                    url().replace('%7B%22language%22%3A%5B%220%22%5D%7D',
+                                  '%7B%22language%22%3A%5B%220%22%5D%2C%22language%22%3A%5B%220%22%5D%7D'),
+                    url().replace('%7B%22language%22%3A%5B%220%22%5D%7D',
+                                  '%7B%22language%22%3A%5B%220%22%5D%2C%22private%22%3Atrue%7D'),
+                    url(all_language=False), url().replace('www.everand.com','other.example'),
+                    url().replace('content_type=podcasts','content_type=books')):
+            self.assertFalse(cb._same_search(bad,wanted),bad)
+
+    def test_diagnostics_distinguish_route_mismatch_from_missing_dom_without_raw_data(self):
+        wanted = cb._url_parts(url())
+        raw = observation(url=url(2),articleCount=40,visibleCards=40,visibleTitles=40,
+                          directLinks=40,visibleDirectLinks=38,
+                          markers={'searchControl':True,'podcastsControl':True,
+                                   'languageControl':False,'consentControl':False,'loadingControl':False})
+        diag = cb._probe_diagnostics(raw,wanted)
+        self.assertTrue(diag['routeRecognized'])
+        self.assertFalse(diag['routeMatches'])
+        self.assertFalse(diag['pageMatches'])
+        self.assertEqual(diag['visibleCards'],40)
+        self.assertEqual(diag['validatedCards'],1)
+        self.assertEqual(diag['visibleDirectLinks'],38)
+        self.assertTrue(diag['controls']['searchControl'])
+        self.assertNotIn('Example title',json.dumps(diag))
+        self.assertNotIn('Example-Title',json.dumps(diag))
+        unsafe = cb._probe_diagnostics(observation(url='https://private.example?secret=badtoken'),wanted)
+        self.assertFalse(unsafe['routeRecognized'])
+        self.assertNotIn('badtoken',json.dumps(unsafe))
+        page = MagicMock()
+        page.end = time.monotonic() + .02
+        page.http_status = 200
+        page.read.return_value = raw
+        result = cb._wait_for_results(page,wanted,time.monotonic())
+        self.assertEqual(result[0],'timeout')
+        self.assertEqual(page.last_probe['projectedCards'],1)
+        self.assertFalse(page.last_probe['pageMatches'])
+
+    def test_runtime_read_diagnostics_keep_only_counts_fixed_error_labels(self):
+        page = cb._PageCDP(MagicMock(),time.monotonic()+1)
+        with patch.object(page,'command',side_effect=[
+            {'result':{'value':observation()}},TimeoutError('private timeout reason'),
+            {'exceptionDetails':{'description':'private exception data'}}]):
+            self.assertEqual(page.read()['ready'],'complete')
+            with self.assertRaises(TimeoutError): page.read()
+            with self.assertRaises(cb._CDPError): page.read()
+        self.assertEqual(page.diagnostics()['runtimeReads'],{'successful':1,'timeouts':1,'errors':1})
+        self.assertEqual(page.diagnostics()['lastReadError'],'runtime-evaluation-error')
+        self.assertNotIn('private',json.dumps(page.diagnostics()))
+
     def test_browser_flags_isolate_session_and_do_not_disable_sandbox(self):
         for visible in (False, True):
             args = cb._browser_args('chrome', '/tmp/fresh-profile', visible)
@@ -176,6 +248,17 @@ class RendererTrustTests(unittest.TestCase):
         self.assertNotIn('not retained',repr(page.__dict__))
         page._event(evt(url(),'XHR',500))
         self.assertEqual(page.http_status,200)
+
+    def test_observed_client_challenge_page_is_not_empty_or_retried(self):
+        # Actual hosted Windows public document returned HTTP 200 with this
+        # title and no cards. The fixed script recognizes it conservatively
+        # only when its public result-card projection is empty.
+        script = cb._VISIBLE_SEARCH
+        self.assertIn('|client challenge|',script)
+        self.assertIn('challenge:!cards.length && (challengeTitle||challengeLine||challengeControl)',script)
+        raw = observation(cards=[], visibleCards=0, articleCount=0, paginationText='', challenge=True)
+        self.assertEqual(cb._state(raw,cb._url_parts(url()))[0], 'challenge')
+        self.assertFalse(cb._probe_diagnostics(raw,cb._url_parts(url()))['emptyMarker'])
 
     def test_visible_script_has_no_hidden_state_or_network_requests(self):
         script = cb._VISIBLE_SEARCH

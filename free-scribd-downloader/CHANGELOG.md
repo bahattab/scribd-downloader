@@ -1,3 +1,10 @@
+# 0.6.10
+
+- Recognize Everand's observed HTTP-200 Client Challenge interstitial and stop promptly without retrying a challenge or attempting access bypass.
+- Accept the first-page URL normalization observed when the ordinary public all-language filter clears the explicit page=1 parameter; preserve strict query, content type, language and page checks.
+- Record bounded, redacted browser state/count diagnostics (not private requests) and distinguish an access challenge from empty results or a generic timeout.
+- Windows-hosted public catalogue access remains limited by the site challenge. Independent anonymous public browser evidence and verified publisher-RSS downloads are reported separately.
+
 # 0.6.9
 
 - Replace premature headless DOM dump with real-time, bounded anonymous browser rendering of public search cards; separate empty catalogue, inaccessible browser, and independently listed directory candidates.

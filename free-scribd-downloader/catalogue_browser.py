@@ -22,7 +22,7 @@ import tempfile
 import threading
 import time
 import unicodedata
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from websockets.sync.client import connect
 from websockets.exceptions import WebSocketException
@@ -222,6 +222,9 @@ class _PageCDP:
         self.serial = 0
         self.document_url = None
         self.http_status = None
+        self.read_counts = {'successful': 0, 'timeouts': 0, 'errors': 0}
+        self.last_read_error = ''
+        self.last_probe = {}
 
     def command(self, method, params=None, seconds=2):
         self.serial += 1
@@ -263,14 +266,31 @@ class _PageCDP:
             pass
 
     def read(self):
-        result = self.command('Runtime.evaluate', {
-            'expression': _VISIBLE_SEARCH,
-            'returnByValue': True,
-            'awaitPromise': False,
-        })
-        if 'exceptionDetails' in result or not isinstance(result.get('result', {}).get('value'), dict):
-            raise _CDPError('Visible search page not ready.')
-        return result['result']['value']
+        try:
+            result = self.command('Runtime.evaluate', {
+                'expression': _VISIBLE_SEARCH,
+                'returnByValue': True,
+                'awaitPromise': False,
+            })
+            if not isinstance(result, dict) or 'exceptionDetails' in result:
+                raise _CDPError('Visible search page not ready.')
+            remote = result.get('result')
+            if not isinstance(remote, dict) or not isinstance(remote.get('value'), dict):
+                raise _CDPError('Visible search page not ready.')
+            self.read_counts['successful'] += 1
+            return remote['value']
+        except TimeoutError:
+            self.read_counts['timeouts'] += 1
+            self.last_read_error = 'runtime-timeout'
+            raise
+        except (_CDPError, ValueError, TypeError, WebSocketException, OSError):
+            self.read_counts['errors'] += 1
+            self.last_read_error = 'runtime-evaluation-error'
+            raise
+
+    def diagnostics(self):
+        return {'runtimeReads': dict(self.read_counts), 'lastReadError': self.last_read_error,
+                'finalProbe': dict(self.last_probe)}
 
 
 # This constant script is evaluated only on the isolated page. Return a small,
@@ -295,16 +315,20 @@ _VISIBLE_SEARCH = r'''(() => {
         (u.hostname === 'www.everand.com' || u.hostname === 'everand.com') &&
         !u.port && !u.username && !u.password && /^\/(podcast-show|podcast)\/[0-9]+(?:\/[^/]+)?\/?$/.test(u.pathname);
     const cards = [];
-    const visibleCards = Array.from(document.querySelectorAll('article[data-e2e="cell"]')).filter(visible).slice(0,100);
+    const allArticles = Array.from(document.querySelectorAll('article[data-e2e="cell"]'));
+    const visibleCards = allArticles.filter(visible).slice(0,100);
+    let visibleTitles=0, directLinks=0, visibleDirectLinks=0;
     for (const card of visibleCards) {
         const titles = Array.from(card.querySelectorAll('[data-e2e="title"]')).filter(visible).map(e=>clean(e.innerText,500)).filter(Boolean);
         const links = [];
         const labels = [];
         for (const e of card.querySelectorAll('a[href]')) {
-            if (!visible(e)) continue;
             try {
                 const u=new URL(e.href);
                 if (!direct(u)) continue;
+                directLinks++;
+                if (!visible(e)) continue;
+                visibleDirectLinks++;
                 u.search='';u.hash='';
                 links.push(u.href.slice(0,2048));
                 // The public overlay anchor's accessible name is ordinary
@@ -321,6 +345,7 @@ _VISIBLE_SEARCH = r'''(() => {
                 if (label) labels.push(label);
             } catch (_) {}
         }
+        visibleTitles += titles.length;
         const t = Array.from(new Set(titles));
         const l = Array.from(new Set(links));
         const a = Array.from(new Set(labels));
@@ -344,14 +369,24 @@ _VISIBLE_SEARCH = r'''(() => {
     // title, unambiguous standalone message, or visible dedicated challenge
     // control with no rendered catalogue cards.
     const title = clean(document.title,160);
-    const challengeTitle = /^(?:just a moment(?:\.\.\.)?|attention required!?|access denied|request blocked|verify (?:you are|that you're) human|sign in(?: to everand)?|log in(?: to everand)?)(?:\s*\|.*)?$/i.test(title);
+    const challengeTitle = /^(?:just a moment(?:\.\.\.)?|attention required!?|client challenge|access denied|request blocked|verify (?:you are|that you're) human|sign in(?: to everand)?|log in(?: to everand)?)(?:\s*\|.*)?$/i.test(title);
     const challengeLine = lines.slice(0,25).some(x=>/^(?:please )?(?:verify (?:you are|that you are|that you're|you're) human|checking your browser(?: before accessing.*)?|access denied|request blocked|unusual traffic|your request has been blocked|you have been blocked|enable javascript and cookies to continue)[.!]?$/i.test(x));
     const challengeControl = Array.from(document.querySelectorAll('iframe[title*="challenge" i],iframe[title*="captcha" i],#challenge-running,#challenge-stage')).some(visible);
     const next = Array.from(document.querySelectorAll('nav[aria-label="Pagination"] button[aria-label="next" i]')).filter(visible);
     const nextEnabled = next.length === 1 ?
         !next[0].disabled && next[0].getAttribute('aria-disabled') !== 'true' : null;
+    const controls = Array.from(document.querySelectorAll('button,a,[role="button"],[role="tab"],[role="option"]')).filter(visible);
+    const hasControl = re => controls.some(e=>re.test(clean(e.getAttribute('aria-label') || e.innerText,100)));
+    const searchControl = Array.from(document.querySelectorAll('input[type="search"],input[placeholder*="search" i],input[aria-label*="search" i]')).some(visible);
+    // Only counts/boolean markers and the already verified pagination text
+    // are retained as diagnostics. Never export arbitrary page text or DOM.
+    const markers = {searchControl, podcastsControl:hasControl(/^podcasts$/i),
+        languageControl:hasControl(/^language(?:s|\s*\(\d+\))?$/i),
+        consentControl:hasControl(/^(?:accept all(?: cookies)?|reject all(?: cookies)?|manage cookies|cookie settings|decline optional cookies)$/i),
+        loadingControl:Array.from(document.querySelectorAll('[aria-busy="true"],[role="progressbar"]')).some(visible)};
     return {url:location.href.slice(0,2048), ready:document.readyState, cards,
-        visibleCards:visibleCards.length, paginationText:count, nextEnabled,
+        articleCount:Math.min(allArticles.length,10000), visibleCards:visibleCards.length, visibleTitles,
+        directLinks, visibleDirectLinks, markers, paginationText:count, nextEnabled,
         empty, challenge:!cards.length && (challengeTitle||challengeLine||challengeControl)};
 })()'''
 
@@ -417,12 +452,82 @@ def _safe_html(cards):
         for c in cards) + '</body></html>').encode('utf-8')
 
 
+def _final_url_parts(value):
+    """Recognize documented public route normalization without widening input navigation.
+    Everand's observed Language > Clear all action omits page=1 from its
+    resulting public URL. Missing page therefore means only the first page;
+    never accept it as a later page or lose the all-language requirement.
+    """
+    if not isinstance(value, str) or len(value) > 2048:
+        raise ValueError('Invalid final public search route.')
+    try:
+        checked = checked_url(value)
+        p = urlsplit(checked)
+        q = parse_qs(p.query, strict_parsing=True, keep_blank_values=True, max_num_fields=5)
+        if checked != value or p.hostname not in _HOSTS or p.netloc not in _HOSTS or p.path != '/search':
+            raise ValueError
+        if any(len(v) != 1 for v in q.values()):
+            raise ValueError
+        core = {'query', 'content_type'}
+        supplied_page = 'page' in q
+        keys = set(q) - {'page'}
+        if keys not in (core, core | {'ct_lang', 'filters'}):
+            raise ValueError
+        all_language = keys != core
+        if all_language:
+            # Pair-list preserves duplicate keys, so only the single known
+            # language key/value is accepted (different JSON whitespace is
+            # harmless serialization; arbitrary additional filters are not).
+            language = json.loads(q['filters'][0], object_pairs_hook=list)
+            if q['ct_lang'] != ['0'] or language != [('language', ['0'])]:
+                raise ValueError
+        normalized = {'query': q['query'][0], 'content_type': q['content_type'][0],
+                      'page': q.get('page', ['1'])[0]}
+        if all_language:
+            normalized.update(ct_lang='0', filters='{"language":["0"]}')
+        actual = _url_parts('https://www.everand.com/search?' + urlencode(normalized))
+        return (*actual, supplied_page)
+    except (TypeError, ValueError, KeyError, UnicodeError):
+        raise ValueError('Invalid final public search route.') from None
+
+
 def _same_search(value, wanted):
     try:
-        actual = _url_parts(value)
-        return (actual[0].casefold(), *actual[1:]) == (wanted[0].casefold(), *wanted[1:])
+        actual = _final_url_parts(value)
+        return (actual[0].casefold(), *actual[1:3]) == (wanted[0].casefold(), *wanted[1:])
     except (TypeError, ValueError):
         return False
+
+
+def _probe_diagnostics(raw, wanted):
+    """Bounded public DOM counts/state, no raw URL, result metadata or page text."""
+    def count(key):
+        value = raw.get(key)
+        return min(value, 10000) if type(value) is int and value >= 0 else None
+    current = raw.get('url')
+    info = {'routeRecognized': False, 'queryMatches': False, 'pageMatches': False,
+            'allLanguageMatches': False, 'explicitPageParameter': None}
+    try:
+        name, page, language, explicit = _final_url_parts(current)
+        info.update(routeRecognized=True, queryMatches=name.casefold() == wanted[0].casefold(),
+                    pageMatches=page == wanted[1], allLanguageMatches=language == wanted[2],
+                    explicitPageParameter=explicit)
+    except ValueError:
+        pass
+    markers = raw.get('markers')
+    flags = ('searchControl', 'podcastsControl', 'languageControl', 'consentControl', 'loadingControl')
+    cards = raw.get('cards')
+    ready = raw.get('ready')
+    total = _pagination(raw.get('paginationText'), wanted[1])[1]
+    return {**info, 'routeMatches': _same_search(current, wanted),
+            'readyState': ready if isinstance(ready, str) and ready in {'loading', 'interactive', 'complete'} else 'unknown',
+            'articleCount': count('articleCount'), 'visibleCards': count('visibleCards'),
+            'visibleTitles': count('visibleTitles'), 'directLinks': count('directLinks'),
+            'visibleDirectLinks': count('visibleDirectLinks'),
+            'projectedCards': min(len(cards), MAX_CARDS) if isinstance(cards, list) else None,
+            'validatedCards': len(_project_cards(cards)), 'recognizedTotal': total,
+            'challengeMarker': raw.get('challenge') is True, 'emptyMarker': raw.get('empty') is True,
+            'controls': {k: markers.get(k) is True for k in flags} if isinstance(markers, dict) else {}}
 
 
 def _state(raw, wanted):
@@ -451,12 +556,13 @@ def _state(raw, wanted):
     return 'pending', [], text, total, has_next
 
 
-def _result(status, started, detail, browser='', cards=None, pagination='', total=None, has_next=None, http_status=None):
+def _result(status, started, detail, browser='', cards=None, pagination='', total=None, has_next=None, http_status=None, diagnostics=None):
     return {'status': status, 'detail': detail, 'browser': browser,
             'elapsedSeconds': round(max(0, time.monotonic() - started), 3),
             'html': _safe_html(cards or []) if status in {'success', 'empty'} else None,
             'publicCardCount': len(cards or []), 'paginationText': pagination,
-            'reportedTotal': total, 'hasNextPage': has_next, 'httpStatus': http_status}
+            'reportedTotal': total, 'hasNextPage': has_next, 'httpStatus': http_status,
+            'diagnostics': diagnostics or {}}
 
 
 def _wait_for_results(page, wanted, start):
@@ -466,6 +572,7 @@ def _wait_for_results(page, wanted, start):
     while time.monotonic() < page.end:
         try:
             raw = page.read()
+            page.last_probe = _probe_diagnostics(raw, wanted)
             state = _state(raw, wanted)
             if not _same_search(raw.get('url'), wanted):
                 saw_cards = None
@@ -498,6 +605,7 @@ def _attempt(browser, url, wanted, start, deadline, visible):
     """Return (result, navigated); only try another installed browser on startup failure."""
     label = Path(browser).name
     proc = None
+    page = None
     navigated = False
     with tempfile.TemporaryDirectory(prefix='fsd-everand-public-', ignore_cleanup_errors=True) as td:
         profile = Path(td) / 'profile'
@@ -545,7 +653,7 @@ def _attempt(browser, url, wanted, start, deadline, visible):
                             denied = page.http_status in {401, 403, 429}
                             return _result('challenge' if denied else 'browser-error', start,
                                            'Public search access was denied; stopped without bypass.' if denied else
-                                           'Public search navigation did not load.', label, http_status=page.http_status), True
+                                           'Public search navigation did not load.', label, http_status=page.http_status, diagnostics=page.diagnostics()), True
                     except TimeoutError:
                         # Page.navigate may wait for its network commit; it is
                         # safe to read the public DOM after the pending reply.
@@ -561,7 +669,8 @@ def _attempt(browser, url, wanted, start, deadline, visible):
                         'challenge': 'Public page displayed an access or sign-in challenge; stopped without bypass.',
                         'timeout': 'Public page did not expose readable result cards before the time limit.',
                     }[status]
-                    return _result(status, start, detail, label, cards, pagination, total, has_next, page.http_status), True
+                    return _result(status, start, detail, label, cards, pagination, total, has_next,
+                                   page.http_status, page.diagnostics()), True
                 finally:
                     # Graceful close normally shuts down the full isolated
                     # browser tree. Final process cleanup is still mandatory.
@@ -571,7 +680,9 @@ def _attempt(browser, url, wanted, start, deadline, visible):
                     except (WebSocketException, OSError, _CDPError, ValueError, TypeError):
                         pass
         except (OSError, subprocess.SubprocessError, WebSocketException, _CDPError, ValueError, TypeError):
-            return _result('browser-error', start, 'Installed browser could not finish the public search.', label), navigated
+            return _result('browser-error', start, 'Installed browser could not finish the public search.', label,
+                           http_status=page.http_status if page else None,
+                           diagnostics=page.diagnostics() if page else {}), navigated
         finally:
             if proc is not None:
                 _stop_browser(proc)

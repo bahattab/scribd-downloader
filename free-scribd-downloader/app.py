@@ -6,7 +6,7 @@ from urllib.parse import urlsplit,unquote,parse_qs,quote
 from manager import TransferManager,fixture_pdf,MAX_SIZE
 from documents import safe_name
 from image_import import images_to_pdf, MAX_IMAGE_COUNT, MAX_IMAGE_INPUT_BYTES
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.9'
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.10'
 
 def make_server(manager, port=0):
     token=secrets.token_urlsafe(32)

@@ -39,11 +39,11 @@ def main():
             # Direct request only. If normal headless is unavailable, exercise
             # the explicit ordinary visible mode once, except on a challenge.
             result=render_public_catalogue(url)
-            tries=[{k:result.get(k) for k in ('status','browser','elapsedSeconds','httpStatus','detail','publicCardCount')}]
+            tries=[{k:result.get(k) for k in ('status','browser','elapsedSeconds','httpStatus','detail','publicCardCount','diagnostics')}]
             modes=['headless']
             if result.get('status') in {'timeout','browser-error'} and page==1 and query==CASES[0][0]:
                 result=render_public_catalogue(url,visible=True)
-                tries.append({k:result.get(k) for k in ('status','browser','elapsedSeconds','httpStatus','detail','publicCardCount')})
+                tries.append({k:result.get(k) for k in ('status','browser','elapsedSeconds','httpStatus','detail','publicCardCount','diagnostics')})
                 modes.append('visible')
             for mode,attempt in zip(modes,tries):
                 status=attempt['httpStatus']

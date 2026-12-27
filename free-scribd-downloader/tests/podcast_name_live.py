@@ -42,7 +42,7 @@ def run_case(root,case):
     m.update_settings({'workers':2,'retries':0})
     row={**case,'ok':False}
     try:
-        search=m.search_podcasts(case['query'],case['kind'])
+        search=m.search_podcasts(case['query'],case['kind'],source='directory')
         assert 'https://' not in search['query']
         expected_kind='episode' if case.get('date') else 'show'
         matches=[r for r in search['results'] if
