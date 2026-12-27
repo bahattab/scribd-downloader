@@ -46,7 +46,7 @@ Object.assign(en,{podSearchSourceBrowser:'Ordinary browser (extension)',podHando
 Object.assign(ar,{podSearchSourceBrowser:'المتصفّح العاديّ (إضافة)',podHandoffInstructions:'ثبّت الإضافة المُرفقة مرّةً واحدةً عبر chrome://extensions أو edge://extensions (وضع المطوّر ← تحميل الإضافة غير المضغوطة). افتح البحث أدناه في متصفّح عاديّ دون تسجيل دخول، ثم اضغط الإضافة وألصق الرمز وأرسل النتائج الظاهرة. تُنقَل العناوين والروابط العامّة فقط، دون حساب أو بيانات خاصّة. إذا ظهر اختبار الوصول في Everand فتوقّف.',podHandoffFolder:'مجلّد الإضافة (تحميل غير مضغوط)',podHandoffCode:'رمز ربط للاستخدام مرّةً واحدةً (5 دقائق)',podHandoffCopy:'نسخ',podHandoffOpen:'فتح البحث العامّ في Everand',podHandoffWaiting:'بانتظار نتائج المتصفّح الظاهرة…',podHandoffExpired:'انتهت صلاحيّة رمز الربط. ابدأ بحثًا جديدًا بالمتصفّح.',podHandoffCopied:'تَمّ النسخ. ألصق النصّ في الإضافة أو مُنتقي المجلّد.',podHandoffCopyManual:'حدِّد النصّ وانسخه يدويًّا.',podHandoffSource:'نتائج Everand العامّة المنقولة من متصفّح المستخدم؛ يلزم التحقّق المستقلّ من RSS.',podHandoffListing:'إدراج عامّ من متصفّح المستخدم · لم تُفحَص إتاحة RSS'});
 Object.assign(en,{addConsentHint:'Review the links or files. Adding to the queue confirms this statement.',clipboardFound:'Public links detected on the clipboard. Review them before adding.',clipboardEmpty:'No valid HTTPS links found on the clipboard.',clipboardManual:'Use Ctrl+V to paste links manually.',editTransfer:'Edit transfer…',editDesc:'Change the queued transfer or its display information.',editSavedUnaffected:'Saved files are not renamed, moved or deleted.',editMetadataOnly:'Only the name and category can be changed because files have already been saved or the transfer is completed.',editPausedChanges:'Changing the source, save folder or formats resets this transfer to Paused. Resume it manually when ready.',editSourceLocked:'This source cannot be changed.',editPermission:'I have permission to download or convert using these updated settings.',editSave:'Save changes',editSaved:'Transfer updated.',editPausePrompt:'Pause this active transfer before editing it?',editWaitPaused:'Wait until the transfer has paused or stopped, then edit it.',editMissing:'This transfer no longer exists.',editActionMenu:'Transfer actions'});
 Object.assign(ar,{addConsentHint:'راجع الروابط أو الملفّات؛ إضافتها إلى الطابور تُؤكِّد هذه العبارة.',clipboardFound:'عُثِر على روابط عامّة في الحافظة. راجعها قبل الإضافة.',clipboardEmpty:'لم يُعثَر على روابط HTTPS صالحة في الحافظة.',clipboardManual:'استخدم Ctrl+V للصق الروابط يدويًّا.',editTransfer:'تعديل التنزيل…',editDesc:'عدِّل بيانات التنزيل أو معلومات عرضه في الطابور.',editSavedUnaffected:'لن يُعاد تسمية الملفّات المحفوظة أو نقلها أو حذفها.',editMetadataOnly:'يمكن تعديل الاسم والتصنيف فقط؛ لأنّ التنزيل اكتمل أو توجد ملفّات محفوظة.',editPausedChanges:'عند تغيير المصدر أو مجلّد الحفظ أو الصِّيَغ، يُعاد التنزيل إلى حالة الإيقاف المؤقّت. استأنفه يدويًّا عند الجاهزيّة.',editSourceLocked:'لا يمكن تغيير هذا المصدر.',editPermission:'أؤكِّد أنّ لديّ الحقَّ في التنزيل أو التحويل وفق هذه الإعدادات المُحدَّثة.',editSave:'حفظ التغييرات',editSaved:'تمّ تعديل التنزيل.',editPausePrompt:'هل تريد إيقاف هذا التنزيل النشِط مؤقّتًا قبل تعديله؟',editWaitPaused:'انتظر توقّف التنزيل أو إيقافه مؤقّتًا، ثمّ عدِّله.',editMissing:'لم يعُد هذا التنزيل موجودًا.',editActionMenu:'إجراءات التنزيل'});
-let addGeneration=0,addLinkRevision=0,clipboardManualBusy=false,editingJob=null,editingBusy=false,contextJobId=null;
+let addGeneration=0,addLinkRevision=0,clipboardManualBusy=false,editingJob=null,editingBusy=false,editingOpening=false,contextJobId=null;
 let podHandoffToken=null;
 let podSearchData=null,podSearchGeneration=0,podSearchLoading=false,podSearchSelectedIndex=null,podPreviewSource='',podPreviewEverandObserved=false;
 const t=key=> (lang==='ar'?ar[key]:en[key])||key;
@@ -424,12 +424,16 @@ function editFormatValues(){const checked=$$('input[name=editFmt]:checked').map(
 function editDataChanged(){return editingJob&&($('#editSource').value.trim()!==editingJob.source||$('#editFolder').value.trim()!==editingJob.folder||JSON.stringify(editFormatValues())!==JSON.stringify(editingJob.formats))}
 function syncEditAuthorization(){const require=!!editDataChanged();$('#editAuthorizationLine').hidden=!require;$('#editAuthorized').required=require;if(!require)$('#editAuthorized').checked=false}
 async function showEdit(id){
-  closeJobMenu();if($('#editDialog').open||$('dialog[open]')||editingBusy)return;
+  closeJobMenu();if($('#editDialog').open||$('dialog[open]')||editingBusy||editingOpening)return;
+  editingOpening=true;
+  try{
+  // The worker can finish between periodic polls. Use current state before locking fields.
+  await refreshAfterMutation();if($('dialog[open]'))return;
   let job=state.jobs.find(j=>j.id===id);if(!job){toast(t('editMissing'));return}
   if(ACTIVE.has(job.status)){
     if(['Pausing','Cancelling'].includes(job.status)){toast(t('editWaitPaused'));return}
     if(!confirm(t('editPausePrompt')))return;
-    try{await api('/api/action',{action:'pause',ids:[id]});await refresh()}catch(e){toast(localizedMessage(e.message));return}
+    try{await api('/api/action',{action:'pause',ids:[id]});await refreshAfterMutation()}catch(e){toast(localizedMessage(e.message));return}
     job=state.jobs.find(j=>j.id===id);if(!job){toast(t('editMissing'));return}
     if(ACTIVE.has(job.status)){toast(t('editWaitPaused'));return}
   }
@@ -442,6 +446,7 @@ async function showEdit(id){
   $('#editModeNote').textContent=metadataOnly?t('editMetadataOnly'):t('editPausedChanges')+(!sourceEditable?' '+t('editSourceLocked'):'');
   $('#editAuthorized').checked=false;syncEditAuthorization();$('#editError').textContent='';$('#editSubmit').disabled=false;
   $('#editDialog').showModal();$('#editTitle').focus();
+  }finally{editingOpening=false}
 }
 $('#editForm').addEventListener('input',syncEditAuthorization);$('#editForm').addEventListener('change',syncEditAuthorization);
 $('#editDialog').addEventListener('close',()=>{if(!$('#editDialog').open)editingJob=null});
