@@ -5,16 +5,18 @@ on:
     paths: ['.github/workflows/publish-verified-067.yml']
   workflow_dispatch:
 permissions:
-  contents: write
-  actions: read
+  contents: read
 jobs:
-  recover-publication:
+  publish:
+    permissions:
+      contents: write
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7910c079154c73012e7abe1a6ee401b6ab416938
+          fetch-depth: 0
       - name: Retrieve exact successful attempt artifacts and verify archive hashes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -22,7 +24,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code "$TESTED_SHA" "$GITHUB_SHA" -- free-scribd-downloader/
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/52150273648/attempts/2/jobs" --jq '.jobs[] | select(.name == "windows" and .conclusion == "success") | .id' | grep -Fx 161260558009
           get_archive() {
             local id="$1" digest="$2" dest="$3" name="$4"
@@ -89,4 +92,4 @@ jobs:
           test ! -f qa/rea-installer.json || cp qa/rea-installer.json release/
           cp qa/installed-self-test.json release/
           cp qa/browser/browser-smoke.json release/
-          gh release create "$tag" release/* --target "$TESTED_SHA" --title "Free Scribd Downloader $version" --notes-file release-notes.md
+          gh release create "$tag" release/* --target "$GITHUB_SHA" --title "Free Scribd Downloader $version" --notes-file release-notes.md
