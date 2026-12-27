@@ -1,3 +1,7 @@
+# 0.6.12 verification scope
+
+The Windows release requires the queue editing/clipboard browser smoke tests, alongside previous public media/document, browser handoff and windowless lifecycle checks. The new optional publisher RSS diagnostic reads the multilingual observation fixture via explicit UTF-8; publication includes the actual positive or negative report. The 0.6.11 installed smoke and windowless checks passed; that build's supplementary Windows live RSS diagnostic failed before HTTP due to default Windows encoding (local actual HTTPS experiment succeeded). This is corrected here.
+
 # 0.6.11 verification scope
 
 - Actual public signed-out Chrome search, 40 visible listings for Science Vs, using the same read-only extractor; see tests/evidence/everand-browser-handoff-observation.json. This is a live observation, not proof of worldwide coverage/free downloads.

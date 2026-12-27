@@ -70,3 +70,13 @@
 @media(max-width:480px){.pod-search-pager{justify-content:flex-start}.pod-search-jump{margin-inline-start:0}}
 
 .pod-handoff{border:1px solid var(--line,#aaa);border-radius:6px;padding:12px;margin:8px 0}.pod-handoff .button-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}.pod-handoff p{margin:6px 0}.pod-handoff[hidden]{display:none}
+
+/* Queue editing and explicit clipboard review. */
+#rows tr[data-id]{outline-offset:-2px}#rows tr[data-id]:focus-visible{outline:2px solid var(--accent)}
+.job-context-menu{position:fixed;z-index:20;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px;min-width:164px;box-shadow:var(--shadow)}
+.job-context-menu button{display:block;width:100%;text-align:start;padding:9px 12px;white-space:nowrap}
+.job-context-menu button:focus-visible,.job-context-menu button:hover{background:var(--accent2);color:var(--accent-text);outline:none}
+#editDialog input[readonly]{background:var(--side);color:var(--muted);cursor:default}
+#editDialog .format-options{flex-wrap:wrap}#editDialog .format-options label:has(input:disabled){opacity:.75;cursor:default}
+#editModeNote,.consent-hint,#clipboardNote{margin:0;line-height:1.5}#clipboardNote{padding-top:6px;color:var(--accent-text)}
+.consent-hint{margin-inline-start:25px}

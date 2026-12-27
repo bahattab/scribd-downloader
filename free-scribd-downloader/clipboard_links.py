@@ -1,0 +1,100 @@
+"""Read only bounded, user-requested public HTTPS URL candidates from clipboard.
+
+No result is fetched or stored. Actual downloads still pin publicly resolved IPs
+through documents.fetch and require the user's permission confirmation.
+"""
+from __future__ import annotations
+
+import os
+import re
+from urllib.parse import urlsplit
+
+from documents import normalize_input_url
+
+MAX_CLIPBOARD_BYTES = 256 * 1024
+MAX_CLIPBOARD_LINKS = 100
+_URL = re.compile(r'(?i)(?<![A-Za-z0-9+.-])https://[^\s<>"\x00-\x1f\x7f`]+')
+_NONPUBLIC_SUFFIXES = ('.local', '.localhost', '.localdomain', '.internal', '.intranet',
+                       '.lan', '.home.arpa', '.onion', '.invalid', '.test', '.example')
+
+
+def public_input_url(value):
+    if not isinstance(value, str):
+        raise ValueError('Use a complete public HTTPS URL.')
+    # Normalize references using the exact same document URL validation.
+    result = normalize_input_url(value)
+    host = urlsplit(result).hostname
+    if not host or host.lower().endswith(_NONPUBLIC_SUFFIXES):
+        raise ValueError('Use a complete public HTTPS URL.')
+    return result
+
+
+def extract_clipboard_links(text):
+    if not isinstance(text, str) or len(text) > MAX_CLIPBOARD_BYTES // 2:
+        return []
+    unique = {}
+    for match in _URL.finditer(text):
+        candidate = match.group()
+        if len(candidate) > 2048:
+            continue
+        # Strip ordinary prose delimiters without removing matching URL
+        # parentheses or square brackets which may be part of a real link.
+        candidate = candidate.rstrip(".,;!?'’”")
+        for closing, opening in ((')', '('), (']', '['), ('}', '{')):
+            while candidate.endswith(closing) and candidate.count(closing)>candidate.count(opening):
+                candidate = candidate[:-1]
+        try:
+            result = public_input_url(candidate)
+        except (TypeError, ValueError):
+            continue
+        unique.setdefault(result, None)
+        if len(unique) >= MAX_CLIPBOARD_LINKS:
+            break
+    return list(unique)
+
+
+def windows_clipboard_links():
+    if os.name != 'nt':
+        return []
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.WinDLL('user32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    user.OpenClipboard.argtypes = [wintypes.HWND]
+    user.OpenClipboard.restype = wintypes.BOOL
+    user.CloseClipboard.argtypes = []
+    user.CloseClipboard.restype = wintypes.BOOL
+    user.GetClipboardData.argtypes = [wintypes.UINT]
+    user.GetClipboardData.restype = wintypes.HANDLE
+    kernel.GlobalSize.argtypes = [wintypes.HANDLE]
+    kernel.GlobalSize.restype = ctypes.c_size_t
+    kernel.GlobalLock.argtypes = [wintypes.HANDLE]
+    kernel.GlobalLock.restype = ctypes.c_void_p
+    kernel.GlobalUnlock.argtypes = [wintypes.HANDLE]
+    kernel.GlobalUnlock.restype = wintypes.BOOL
+    if not user.OpenClipboard(None):
+        return []
+    try:
+        handle = user.GetClipboardData(13)  # CF_UNICODETEXT
+        if not handle:
+            return []
+        size = kernel.GlobalSize(handle)
+        if size < 2 or size > MAX_CLIPBOARD_BYTES or size % 2:
+            return []
+        ptr = kernel.GlobalLock(handle)
+        if not ptr:
+            return []
+        try:
+            raw = ctypes.string_at(ptr, size)
+        finally:
+            kernel.GlobalUnlock(handle)
+        # Respect termination only at a UTF-16 code-unit boundary.
+        end = next((i for i in range(0, len(raw), 2) if raw[i:i+2] == b'\0\0'), None)
+        if end is None:
+            return []
+        try:
+            return extract_clipboard_links(raw[:end].decode('utf-16-le'))
+        except UnicodeError:
+            return []
+    finally:
+        user.CloseClipboard()

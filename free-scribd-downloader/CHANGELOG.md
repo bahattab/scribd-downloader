@@ -1,3 +1,11 @@
+# 0.6.12
+
+- Persist the last successful save directory for subsequent documents, podcast queues and local imports (including after restart).
+- User-requested default checked document permission box; explicit Add still required. Separate identity/permission confirmations for podcast/official selection remain unaffected.
+- Opening Add Links on Windows detects supported HTTPS URLs in current clipboard once; no background capture, credential collection or auto-submission.
+- Transfer editor via double-click and right-click action. Inactive metadata, eligible not-yet-downloaded URL/folder/format changes with explicit authorization; preserve completed files and verified podcast/source provenance.
+- Fix UTF-8 fixture read/write in the supplementary live publisher-RSS diagnostic; required installed Windows GUI tests for the new controls.
+
 # 0.6.11
 
 - Optional Chrome/Edge companion with activeTab: user opens a public Everand search in a normal signed-out browser and transfers visible public catalogue cards, one page per explicit action, to the local app. No challenge bypass, credentials, cookies, background crawl or private APIs.

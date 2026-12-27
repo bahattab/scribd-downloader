@@ -9,6 +9,7 @@ from official_sources import request_for, catalog, acquire_official
 from discovery import DiscoveryUnavailable
 from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES, norm as podcast_norm
 from podcast_search import search_podcasts, resolve_search_result
+from clipboard_links import public_input_url
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -19,6 +20,25 @@ MAX_QUEUE_HISTORY=20_000
 PODCAST_PROVENANCE=('discoveryMethod','feedTruncated','matchedEpisodeSamples','showSource',
                     'episodeSource','directoryPublisher','episodeDateVerified','identityConfirmationRequired',
                     'nameSearchProvider','nameSearchSource','searchProvider','everandVerified','everandListed','catalogueStatus','directoryEpisodeDateVerified')
+
+def existing_folder(value):
+    try:
+        if isinstance(value,str) and not value.strip():raise ValueError
+        folder=Path(value).expanduser().resolve(strict=True)
+        if folder.is_dir():return str(folder)
+    except (OSError,RuntimeError,TypeError,ValueError):pass
+    raise ValueError('Select an existing save directory.')
+
+def initial_folder(saved,default,home):
+    """An unavailable removable destination must not prevent startup."""
+    try:return existing_folder(saved),None
+    except ValueError:pass
+    for fallback in (default,home/'downloads'):
+        try:
+            fallback.mkdir(parents=True,exist_ok=True)
+            return existing_folder(fallback),str(saved) if isinstance(saved,str) and saved else None
+        except (OSError,ValueError):continue
+    raise ValueError('Unable to prepare a local save directory.')
 
 def podcast_alias_key(spec):
     # A publisher can expose the same show under different public RSS URLs.
@@ -49,7 +69,10 @@ class TransferManager:
         self.settings={'folder':str(default),'workers':2,'rate':0,'retries':1,'theme':'light','language':'ar','globalPaused':False};self.jobs=[]
         if self.file.exists():
             saved=json.loads(self.file.read_text(encoding='utf-8'));self.settings.update(saved['settings']);self.jobs=saved['jobs']
-        Path(self.settings['folder']).mkdir(parents=True,exist_ok=True)
+        effective,preferred=initial_folder(self.settings.get('preferredFolder',self.settings['folder']),default,self.home)
+        self.settings['folder']=effective
+        if preferred and preferred!=effective:self.settings['preferredFolder']=preferred
+        else:self.settings.pop('preferredFolder',None)
         for j in self.jobs:
             if j['status'] in ACTIVE: j.update(status='Paused',speed=0,message='Interrupted by shutdown; resume to restart transfer.')
         self.save();self.scheduler=threading.Thread(target=self.loop,daemon=True);self.scheduler.start()
@@ -59,12 +82,19 @@ class TransferManager:
         event={'time':time.time(),'job':j['id'] if j else '', 'title':j['title'] if j else 'Manager','message':str(message)}
         self.logs.append(event);self.logs=self.logs[-300:]
         if j is not None:j['logs']=(j['logs']+[event])[-50:]
+    def remember_folder(self,dest):
+        self.settings={**self.settings,'folder':dest}
+        self.settings.pop('preferredFolder',None)
+    def duplicate_document(self,source,source_type,formats,spec=None,excluded=None):
+        return any(j['id']!=excluded and j['sourceType']==source_type
+                   and (j.get('official',{}).get('id')==spec['id'] if source_type=='official' else j['source']==source)
+                   and set(j['formats'])==set(formats)
+                   and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'}
+                   for j in self.jobs)
     def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False):
         if authorized is not True:raise ValueError('Confirm permission to download or convert these files.')
         if not isinstance(formats,list) or not formats or any(f not in FORMATS for f in formats):raise ValueError('Choose PDF, DOCX, or TXT.')
         formats=list(dict.fromkeys(formats)); category=str(category).strip()[:45] or 'Uncategorized'
-        dest=Path(folder or self.settings['folder']).expanduser().resolve(strict=True)
-        if not dest.is_dir():raise ValueError('Select an existing save directory.')
         if type(official) is not bool or (local and official):raise ValueError('Invalid source mode.')
         if local:
             sources=[local[0]]; title=safe_name(local[0]);kind=identify(local[1],filename=local[0])
@@ -74,20 +104,36 @@ class TransferManager:
         source_type='local' if local else 'official' if official else 'url'
         # Validate the entire batch before modifying the queue.
         specs={url:request_for(url) for url in sources} if official else {}
-        created=[];duplicates=0
+        staged=[];duplicates=0
         with self.lock:
-            if len(self.jobs)+len(sources)>MAX_QUEUE_HISTORY:raise ValueError('Queue history capacity is 20,000; remove old records.')
+            dest=existing_folder(folder or self.settings['folder'])
             for url in sources:
-                if not local and any((j.get('official',{}).get('id')==specs[url]['id'] if official else j['source']==url) and j['sourceType']==source_type and j['formats']==formats and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):duplicates+=1;continue
+                if not local and (self.duplicate_document(url,source_type,formats,specs.get(url))
+                                  or (official and any(j['official']['id']==specs[url]['id'] for j in staged))):duplicates+=1;continue
                 id=uuid.uuid4().hex; title=safe_name(url) if local else name_for_url(url)
                 j={'id':id,'source':url,'sourceType':source_type,'title':title,'formats':formats,'category':category,'folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[], 'formatErrors':{},'logs':[],'retryAt':0}
                 if official:
                     j.update(title=specs[url]['title']+(' - Official edition' if specs[url]['url'] else ' - Official search'),official=specs[url],identityVerified=False,candidates=[])
                 if local:
-                    j['kind']=kind;(self.uploads/id).write_bytes(local[1])
-                self.jobs.append(j);created.append(id);self.log(j,'Added to queue')
-            self.save()
-        return {'ids':created,'duplicates':duplicates}
+                    j['kind']=kind
+                staged.append(j)
+            if len(self.jobs)+len(staged)>MAX_QUEUE_HISTORY:raise ValueError('Queue history capacity is 20,000; remove old records.')
+            if staged:
+                start=len(self.jobs);old_logs=self.logs;old_settings=self.settings;imports=[]
+                try:
+                    self.jobs.extend(staged);self.logs=list(old_logs)
+                    for j in staged:
+                        if local:
+                            path=self.uploads/j['id'];imports.append(path);path.write_bytes(local[1])
+                        self.log(j,'Added to queue')
+                    self.remember_folder(dest);self.save()
+                except BaseException:
+                    del self.jobs[start:];self.logs=old_logs;self.settings=old_settings
+                    for path in imports:
+                        try:path.unlink(missing_ok=True)
+                        except OSError:pass
+                    raise
+        return {'ids':[j['id'] for j in staged],'duplicates':duplicates}
     def search_podcasts(self,query,kind='all',page=1,source='auto',visible=False):
         return self._store_search_result(search_podcasts(query,kind,page=page,source=source,visible=visible))
     def _store_search_result(self,result):
@@ -139,9 +185,8 @@ class TransferManager:
         if not isinstance(ticket,str) or (not all_episodes and
                 (not isinstance(indices,list) or not 1<=len(indices)<=MAX_PODCAST_SELECTION or any(type(i) is not int for i in indices))):
             raise ValueError('Select 1–100 podcast episodes.')
-        dest=Path(folder or self.settings['folder']).expanduser().resolve(strict=True)
-        if not dest.is_dir():raise ValueError('Select an existing save directory.')
         with self.lock:
+            dest=existing_folder(folder or self.settings['folder'])
             cached=self.podcast_previews.get(ticket)
             if not cached or cached[0]<=time.monotonic():raise ValueError('RSS preview expired. Refresh it before adding episodes.')
             result=cached[1];episodes=result['episodes']
@@ -186,16 +231,75 @@ class TransferManager:
                 staged.append(j)
             if len(self.jobs)+len(staged)>MAX_QUEUE_HISTORY:raise ValueError('Queue history capacity is 20,000; remove old records.')
             if staged:
-                start=len(self.jobs);old_logs=self.logs
+                start=len(self.jobs);old_logs=self.logs;old_settings=self.settings
                 self.jobs.extend(staged)
                 try:
                     self.logs=list(old_logs)
                     for j in staged:self.log(j,'Added public RSS enclosure to queue')
-                    self.save()
+                    self.remember_folder(dest);self.save()
                 except BaseException:
-                    del self.jobs[start:];self.logs=old_logs
+                    del self.jobs[start:];self.logs=old_logs;self.settings=old_settings
                     raise
         return {'ids':[j['id'] for j in staged],'duplicates':duplicates}
+    def edit_job(self,values):
+        if not isinstance(values,dict) or not isinstance(values.get('id'),str) or set(values)-{'id','title','category','source','folder','formats','authorized'}:
+            raise ValueError('Invalid transfer edit.')
+        with self.lock:
+            index=next((i for i,j in enumerate(self.jobs) if j['id']==values['id']),None)
+            if index is None:raise ValueError('Transfer not found.')
+            original=self.jobs[index]
+            if original['id'] in self.running or original['status'] in ACTIVE:raise ValueError('Pause the transfer before editing and wait until it stops.')
+            job=copy.deepcopy(original);source_type=job['sourceType']
+            if 'title' in values and values['title']!=job['title']:
+                title=values['title']
+                if not isinstance(title,str) or not title.strip() or len(title)>500:raise ValueError('Enter a valid non-empty file title.')
+                job.update(title=safe_name(title),customTitle=True)
+            if 'category' in values and values['category']!=job['category']:
+                category=values['category']
+                if not isinstance(category,str) or len(category)>45 or any(ord(c)<32 for c in category):raise ValueError('Enter a category of up to 45 characters.')
+                job['category']=category.strip() or 'Uncategorized'
+            if 'source' in values and values['source']!=job['source']:
+                if source_type not in {'url','official'}:raise ValueError('This source link is read-only.')
+                if not isinstance(values['source'],str):raise ValueError('Enter a valid source URL.')
+                job['source']=public_input_url(values['source'])
+            if 'folder' in values and values['folder']!=job['folder']:
+                if not isinstance(values['folder'],str) or not values['folder'].strip():raise ValueError('Select an existing save directory.')
+                job['folder']=existing_folder(values['folder'])
+            if 'formats' in values and values['formats']!=job['formats']:
+                formats=values['formats']
+                allowed={'mp3'} if source_type=='podcast' else FORMATS
+                if not isinstance(formats,list) or not formats or any(not isinstance(f,str) or f not in allowed for f in formats):
+                    raise ValueError('Choose valid output formats.')
+                job['formats']=list(dict.fromkeys(formats))
+            source_changed=job['source']!=original['source']
+            material=source_changed or job['folder']!=original['folder'] or job['formats']!=original['formats']
+            if material:
+                if original['outputs'] or original['status']=='Completed':raise ValueError('Source, folder and formats cannot change after an output is saved.')
+                if values.get('authorized') is not True:raise ValueError('Confirm permission to apply these transfer changes.')
+                spec=request_for(job['source']) if source_type=='official' else None
+                if source_type in {'url','official'} and self.duplicate_document(job['source'],source_type,job['formats'],spec,job['id']):
+                    raise ValueError('An equivalent transfer is already in the queue.')
+                if source_type=='official':
+                    job.update(official=spec,identityVerified=False,candidates=[])
+                    job.pop('confirmation',None);job.pop('kind',None)
+                elif source_type=='url':
+                    job.pop('kind',None)
+                if source_changed and not job.get('customTitle'):
+                    job['title']=(spec['title']+(' - Official edition' if spec['url'] else ' - Official search')
+                                  if spec is not None else name_for_url(job['source']))
+                job.update(status='Paused',progress=0,bytes=0,total=0,speed=0,started=None,finished=None,
+                           attempt=0,message='Transfer edited; resume when ready.',formatErrors={},retryAt=0)
+            if job!=original:
+                old_logs=self.logs;old_settings=self.settings
+                try:
+                    self.jobs[index]=job;self.logs=list(old_logs)
+                    self.log(job,'Transfer updated' if material else 'Transfer metadata updated')
+                    if job['folder']!=original['folder']:self.remember_folder(job['folder'])
+                    self.save()
+                except BaseException:
+                    self.jobs[index]=original;self.logs=old_logs;self.settings=old_settings
+                    raise
+            return {'ok':True,'job':copy.deepcopy(job)}
     def update_settings(self,values):
         with self.lock:
             option=copy.deepcopy(self.settings)
@@ -209,10 +313,12 @@ class TransferManager:
                     if values[key] not in allowed:raise ValueError('Invalid preference.')
                     option[key]=values[key]
             if 'folder' in values:
-                folder=Path(values['folder']).expanduser().resolve(strict=True)
-                if not folder.is_dir():raise ValueError('Destination must exist.')
-                option['folder']=str(folder)
-            self.settings=option;self.save();return copy.deepcopy(self.settings)
+                option['folder']=existing_folder(values['folder']);option.pop('preferredFolder',None)
+            old_settings=self.settings
+            self.settings=option
+            try:self.save()
+            except BaseException:self.settings=old_settings;raise
+            return copy.deepcopy(self.settings)
     def action(self,action,ids=None,value=None):
         with self.lock:
             if action in ('pauseAll','resumeAll'):
@@ -284,6 +390,7 @@ class TransferManager:
                 update(official=spec,identityVerified=True,candidates=[])
                 with self.lock:self.log(j,'Verified official PDF (SHA-256): '+spec['publisher']);self.save()
             else:data,kind,title=self.acquirer(j['source'],check,progress,self.settings['rate'])
+            if j.get('customTitle'):title=j['title']
             update(title=title,status='Converting',progress=85,speed=0,bytes=len(data),total=len(data),kind=kind,formatErrors={})
             for i,fmt in enumerate(j['formats']):
                 check()
@@ -316,7 +423,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.8','officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.12','officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             j=next((j for j in self.jobs if j['id']==id),None)

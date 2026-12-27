@@ -7,9 +7,10 @@ from manager import TransferManager,fixture_pdf,MAX_SIZE
 from documents import safe_name
 from image_import import images_to_pdf, MAX_IMAGE_COUNT, MAX_IMAGE_INPUT_BYTES
 from browser_handoff import BrowserHandoffs, extension_origin
+from clipboard_links import windows_clipboard_links
 from desktop_runtime import (RUNTIME_FILE, RuntimeLog, desktop_evidence, notify,
                              prepare_stdio, prove, verified_endpoint, write_endpoint)
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.11'
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.12'
 
 def make_server(manager, port=0, runtime_secret=None):
     token=secrets.token_urlsafe(32)
@@ -91,6 +92,11 @@ def make_server(manager, port=0, runtime_secret=None):
                     if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('JSON required.')
                     v=json.loads(self.body(800000 if p=='/api/action' else 250000));
                     if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False))
+                    elif p=='/api/edit-job':result=manager.edit_job(v)
+                    elif p=='/api/clipboard-links':
+                        if v!={}:raise ValueError('Invalid clipboard-link request.')
+                        try:result={'links':windows_clipboard_links()}
+                        except (OSError,ValueError):result={'links':[]}
                     elif p=='/api/podcast-preview':result=manager.preview_podcasts(v.get('url'))
                     elif p=='/api/podcast-search':result=manager.search_podcasts(v.get('query'),v.get('kind','all'),v.get('page',1),v.get('source','auto'),v.get('visible',False))
                     elif p=='/api/browser-handoff-start':result=handoffs.start(v.get('query'),v.get('kind','all'),v.get('page',1),self.server.server_port,extension_folder)

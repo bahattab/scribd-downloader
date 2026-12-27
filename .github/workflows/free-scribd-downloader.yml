@@ -131,6 +131,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_handoff_smoke.py --exe "$exe" --report qa/browser-handoff-smoke.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/queue_edit_smoke.py --exe "$exe" --report qa/queue-edit-smoke.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_smoke.py --exe "$exe" --screenshots qa/browser
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $uninstaller = Get-ChildItem $dir/unins*.exe | Select-Object -First 1
@@ -190,6 +192,8 @@ jobs:
           assert desktop["windowless"] is True and desktop["pe_subsystem"]==2 and desktop["console_attached"] is False
           assert json.loads(Path("qa/windowless-lifecycle.json").read_text())["ok"] is True
           assert json.loads(Path("qa/browser-handoff-smoke.json").read_text())["ok"] is True
+          assert json.loads(Path("qa/queue-edit-smoke.json").read_text())["ok"] is True
+          handoff_live=json.loads(Path("qa/browser-handoff-live.json").read_text())
           live_observation=json.loads(Path("free-scribd-downloader/tests/evidence/everand-browser-handoff-observation.json").read_text())
           assert len(live_observation["cards"])==40 and live_observation["hasNextPage"] is True
           official=json.loads(Path("qa/official-mode-smoke.json").read_text())
@@ -227,6 +231,7 @@ jobs:
           notes+="\n0.6.9: ordinary anonymous browser with real-time visible result wait, public all-language search, direct catalogue-only or separate directory modes, preserve a full catalogue page (usually 40 results), next/previous and page jump up to 1,000, optional visible-browser mode, no unattended crawling or access bypass. Catalogue listings are not proof of downloadable audio. The direct live result is **"+("verified across all sampled queries and pages" if direct["directVerified"] and direct["paginationVerified"] else "partially verified or unavailable in the Windows runner; see each actual diagnostic") +"**. Installed direct-only UI observed "+str(direct_ui["resultCount"])+" listings. See podcast-catalogue-live.json and everand-catalogue-v069-observation.json. Independent public directory/verified publisher RSS remains available.\n"
           notes+="\n0.6.10: recognize the observed HTTP-200 Client Challenge interstitial and stop without bypass; accept the ordinary all-language first-page canonical URL when page=1 is omitted; preserve strict requested page/filter checks, and include bounded diagnostics. The independent public browser may show results even when the hosted Windows runner receives a challenge. The official public RSS and directory search still work in separate tests. This is not a workaround for restricted access.\n"
           notes+="\n0.6.11: adds an opt-in ordinary-browser companion for public catalogue cards, using Chrome/Edge activeTab and one-use loopback pairing. In a real signed-out Chrome tab, the same extractor observed 40 cards and next-page availability. Installed extension transfer is tested using recorded public metadata in a browser fixture; the toolbar activation is emulated in the test, not represented as a live-site transfer. The user must install the bundled extension once, open the public page, and click Send with the pairing code for each page. No challenge bypass. RSS availability and identity require separate confirmation. Windows engine is a desktop GUI-subsystem binary with no console attachment; installed engine lifecycle and clean exit verified. See everand-browser-handoff-observation.json, browser-handoff-smoke.json, browser-handoff-local-live.json, browser-handoff-local-rea.json, windowless-lifecycle.json and installed-self-test.json. The separate external HTTPS test matched Science Vs to the official publisher RSS, queued 356 eligible episodes paused, downloaded one actual MP3 and verified its properties and digest; REA inspected four redacted successful HTTP observations.\n"
+          notes+="\n0.6.12: remember the last successfully used save folder, including after restart; preselect the document-permission checkbox (the Add action still confirms authorization); detect HTTPS links from the Windows clipboard on opening Add Links without pasting or automatically submitting; edit transfer title/category and eligible queued source/folder/formats via double-click or right-click Edit. Material changes require explicit authorization and leave the task paused for review. Existing completed file paths and identity/provenance are retained. Installed Windows queue editing and clipboard tests required. The additional live handoff RSS diagnostic after the UTF-8 fix: **"+("passed" if handoff_live["ok"] else "unavailable or failed; consult browser-handoff-live.json") +"**.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
@@ -251,7 +256,11 @@ jobs:
           test ! -f qa/scribd-browser-rea.json || cp qa/scribd-browser-rea.json release/
           test ! -f qa/rea-app.json || cp qa/rea-app.json release/
           test ! -f qa/rea-installer.json || cp qa/rea-installer.json release/
-          test ! -f qa/browser-handoff-live.json || cp qa/browser-handoff-live.json release/
+          cp qa/browser-handoff-live.json release/
+          cp qa/queue-edit-smoke.json release/
+          cp qa/queue-edit-smoke-screenshots/01-auto-clipboard.png release/queue-edit-01-auto-clipboard.png
+          cp qa/queue-edit-smoke-screenshots/03-edit-material-confirmation.png release/queue-edit-03-edit-material-confirmation.png
+          cp qa/queue-edit-smoke-screenshots/04-context-edit.png release/queue-edit-04-context-edit.png
           cp free-scribd-downloader/tests/evidence/browser-handoff-local-live.json release/
           cp free-scribd-downloader/tests/evidence/browser-handoff-local-rea.json release/
           cp qa/windowless-lifecycle.json release/
