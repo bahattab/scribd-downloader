@@ -21,6 +21,45 @@ class DocumentsTests(unittest.TestCase):
             return fixture_pdf(),'application/pdf','example.pdf',url
         data,kind,title=acquire('https://www.scribd.com/document/123/test',lambda:None,lambda *x:None,transport=transport);self.assertEqual(kind,'pdf');self.assertEqual(title,'example')
         with self.assertRaises(Unavailable):acquire('https://www.scribd.com/document/123/test',lambda:None,lambda *x:None,transport=lambda url,*a:(b'<a href="/preview.pdf">Preview</a>','text/html',None,url))
+    def test_localized_scribd_urls(self):
+        self.assertEqual(checked_url('https://ar.scribd.com/document/123/test'),'https://ar.scribd.com/document/123/test')
+        for path in ('/embeds/1/content.pdf','/preview/123/file.pdf','/login','/api/document/1.pdf'):
+            with self.subTest(path=path),self.assertRaises(ValueError):checked_url('https://ar.scribd.com'+path)
+    def test_extensionless_public_download(self):
+        source='https://www.scribd.com/document/123/test'
+        urls=[]
+        def transport(url,*args):
+            urls.append(url)
+            if url==source:return (b'<a type="application/pdf" href="https://files.example.org/open/abc" aria-label="Download"></a>', 'text/html',None,url)
+            return fixture_pdf(),'application/pdf','sample.pdf',url
+        result=acquire(source,lambda:None,lambda *a:None,transport=transport)
+        self.assertEqual(result[1:],('pdf','sample'))
+        self.assertEqual(urls,[source,'https://files.example.org/open/abc'])
+    def test_visible_control_does_not_guess_route(self):
+        source='https://www.scribd.com/document/123/test'
+        for html in [b'<button>Download</button>',b'<script>const file="https://example.org/file.pdf"</script>',b'<div hidden><a download href="https://example.org/file.pdf">Download</a></div>',b'<a aria-disabled="true" href="/download/123">Download</a>',b'<a href="/embeds/1/content.pdf" download>Download</a>',b'<a href="/login" download>Download</a>',b'<template><a download href="https://files.example.org/open">Download</a></template>']:
+            requested=[]
+            def transport(url,*args):
+                requested.append(url)
+                if url!=source:raise AssertionError("unexpected request")
+                return html,'text/html',None,url
+            with self.subTest(html=html),self.assertRaises(Unavailable):
+                acquire(source,lambda:None,lambda *a:None,transport=transport)
+            self.assertEqual(requested,[source])
+    def test_html_download_target_is_not_file(self):
+        source='https://www.scribd.com/document/123/test'
+        def transport(url,*args):
+            if url==source:return b'<a href="/download/123">Download</a>','text/html',None,url
+            return b'<!DOCTYPE html><html>Sign in</html>','application/xhtml+xml','file.txt',url
+        with self.assertRaises(Unavailable):
+            acquire(source,lambda:None,lambda *a:None,transport=transport)
+    def test_public_link_transient_failure_retried(self):
+        source='https://www.scribd.com/document/123/test'
+        def transport(url,*args):
+            if url==source:return b'<a download="example.pdf" href="https://files.example.org/open">Download</a>','text/html',None,url
+            raise TemporaryFailure('HTTP 503')
+        with self.assertRaises(TemporaryFailure):
+            acquire(source,lambda:None,lambda *a:None,transport=transport)
     def test_safe_names(self):
         self.assertEqual(safe_name('اختبار عربي.pdf'),'اختبار عربي');self.assertEqual(safe_name('CON.pdf'),'_CON');self.assertNotIn('/',safe_name('../evil.pdf'))
         with tempfile.TemporaryDirectory() as d:

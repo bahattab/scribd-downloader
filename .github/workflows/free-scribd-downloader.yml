@@ -43,6 +43,9 @@ jobs:
         id: live
         continue-on-error: true
         run: python tests/live_smoke.py --commit ${{ github.sha }} --report qa/live-smoke.json
+      - name: Observe anonymous Scribd public browser download controls
+        continue-on-error: true
+        run: python tests/scribd_browser_probe.py --report qa/scribd-browser-probe.json --har qa/scribd-browser-probe.har
       - name: Build portable and installer EXE
         run: python build_release.py
       - name: Inspect compiled Windows artifact using REA
@@ -52,6 +55,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installer = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
           & npx --yes rea-agents@6.7.0 inspect-artifact $installer --format json | Out-File -Encoding utf8 qa/rea-installer.json
+      - name: Inspect redacted Scribd browser network observation with REA
+        continue-on-error: true
+        run: |
+          $capture = (Resolve-Path qa/scribd-browser-probe.har).Path
+          & npx --yes rea-agents@6.7.0 inspect-web-network-capture $capture har --format json | Out-File -Encoding utf8 qa/scribd-browser-rea.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify installer, installation, installed GUI and uninstall
         run: |
           $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
@@ -117,15 +126,19 @@ jobs:
           import json
           from pathlib import Path
           probe=json.loads(Path("qa/live-smoke.json").read_text())
-          assert probe["ok"] is True
+          assert probe["ok"] is True and probe['single']['ok'] is True and probe['bulk']['ok'] is True
           assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
           scribd=probe["scribd_public_domain"]
-          notes="# Free Scribd Downloader Windows release\n\nNative Windows x64 setup and portable ZIP. No Python installation needed. Unsigned installer; SHA-256 files provided. Source tests, frozen self-test, a real public HTTPS fixture download, installed GUI and uninstall were required to pass.\n\n"
+          notes="# Free Scribd Downloader Windows release\n\nNative Windows x64 setup and portable ZIP. No Python installation needed. Unsigned installer; SHA-256 files provided. Source tests, frozen self-test, independent real HTTPS single and bulk downloads with each PDF/DOCX/TXT result verified, installed GUI and uninstall were required to pass.\n\n"
           notes+="Scribd public-domain probe: **"+scribd["status"]+"**. This app only downloads explicitly offered public files; no login/paywall bypass. Import permitted local documents if a Scribd page does not offer a downloadable file.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
           cp qa/windows-install.json release/
+          test ! -f qa/scribd-browser-probe.json || cp qa/scribd-browser-probe.json release/
+          test ! -f qa/scribd-browser-rea.json || cp qa/scribd-browser-rea.json release/
+          test ! -f qa/rea-app.json || cp qa/rea-app.json release/
+          test ! -f qa/rea-installer.json || cp qa/rea-installer.json release/
           cp qa/installed-self-test.json release/
           cp qa/browser/browser-smoke.json release/
           gh release create "$tag" release/* --target "${{ github.sha }}" --title "Free Scribd Downloader $version" --notes-file release-notes.md

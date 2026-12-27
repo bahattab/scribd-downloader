@@ -147,7 +147,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.2'}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.3'}
     def open_path(self,id,index=None):
         with self.lock:
             j=next((j for j in self.jobs if j['id']==id),None)

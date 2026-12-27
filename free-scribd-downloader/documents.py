@@ -10,6 +10,26 @@ from xml.etree import ElementTree as ET
 MAX_SIZE = 50 * 1024 * 1024
 EXTS = {'pdf','docx','txt','pptx'}
 FORMATS = {'pdf','docx','txt'}
+DOCUMENT_MIME = {
+    'application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation','text/plain',
+}
+SCRIBD_PAGE = re.compile(r'/(?:doc|document)/[0-9]+(?:/[^?#]*)?/?',re.I)
+SCRIBD_HOST = re.compile(r'(?:www\.|[a-z]{2}(?:-[a-z]{2})?\.)?scribd\.com',re.I)
+PUBLIC_DOWNLOAD = re.compile(r'/download(?:s)?/[0-9]+(?:/[^?#]*)?/?',re.I)
+BLOCKED_ROUTE = re.compile(r'(?:^|/)(?:embeds?|preview|reader|read|api|login|log-in|sign-in|signin|signup|sign-up|subscribe|subscription|checkout|account|captcha|challenge|paywall)(?:/|$)',re.I)
+DOWNLOAD_LABEL = re.compile(r'\bdownload\b|تنزيل|تحميل|\bdescargar\b|\bbaixar\b|télécharger|herunterladen|\bunduh\b',re.I)
+AUTH_LABEL = re.compile(r'\b(?:sign[ -]?in|log[ -]?in|subscribe|subscription|membership|unlock|premium|preview|captcha)\b|تسجيل الدخول|اشتراك|معاينة',re.I)
+
+def scribd_host(host):
+    return bool(host and SCRIBD_HOST.fullmatch(host))
+
+def html_type(mime, data):
+    return mime in {'text/html','application/xhtml+xml'} or bool(re.match(rb'\s*(?:<!doctype\s+html|<html(?:\s|>))',data[:512],re.I))
+
+def explicit_file(path):
+    return Path(path).suffix.lower().lstrip('.') in EXTS
+
 class Unavailable(Exception): pass
 class Interrupted(Exception): pass
 class TemporaryFailure(Exception): pass
@@ -29,12 +49,12 @@ def checked_url(value):
     try: ipaddress.ip_address(p.hostname)
     except ValueError: pass
     else: raise ValueError('Literal network addresses are not accepted.')
-    if p.hostname in ('scribd.com','www.scribd.com') and not (re.fullmatch(r'/(doc|document)/\d+(?:/[^?#]*)?/?', p.path) or Path(p.path).suffix.lower().lstrip('.') in EXTS):
+    if scribd_host(p.hostname) and (BLOCKED_ROUTE.search(unquote(p.path)) or not (SCRIBD_PAGE.fullmatch(p.path) or PUBLIC_DOWNLOAD.fullmatch(p.path) or explicit_file(p.path))):
         raise ValueError('Use a Scribd document page or a permitted direct file URL.')
     return p._replace(fragment='').geturl()
 
 def name_for_url(url):
-    p=urlsplit(url); slug=unquote(p.path.rstrip('/').split('/')[-1]);return safe_name(slug.replace('-', ' ') if p.hostname in ('scribd.com','www.scribd.com') else slug)
+    p=urlsplit(url); slug=unquote(p.path.rstrip('/').split('/')[-1]);return safe_name(slug.replace('-', ' ') if scribd_host(p.hostname) else slug)
 
 class PinnedHTTPS(http.client.HTTPSConnection):
     def __init__(self, host, address):
@@ -55,18 +75,21 @@ def fetch(url, check, progress, rate=0):
         address=next((ip for ip in addresses if ':' not in ip),addresses[0]); conn=PinnedHTTPS(p.hostname,address)
         try:
             path=quote(p.path or '/',safe="/%:@!$&'()*+,;=-._~")+('?' + quote(p.query,safe="%=&?/:+!$'()*;,.-_~") if p.query else '')
-            conn.request('GET',path,headers={'User-Agent':'Free-Scribd-Downloader/0.6','Accept':'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html','Accept-Encoding':'identity','Connection':'close'})
+            conn.request('GET',path,headers={'User-Agent':'Free-Scribd-Downloader/0.6.3','Accept':'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html','Accept-Encoding':'identity','Connection':'close'})
             res=conn.getresponse()
             if res.status in (301,302,303,307,308):
                 loc=res.getheader('Location');
                 if not loc: raise Unavailable('Redirect without a destination.')
-                url=urljoin(url,loc);continue
+                try:url=checked_url(urljoin(url,loc))
+                except ValueError as exc:raise Unavailable('Source redirected to a restricted or non-document destination. Open the official source.') from exc
+                continue
             if res.status in (401,403,404,451): raise Unavailable(f'Source unavailable or access restricted (HTTP {res.status}).')
             if res.status==429 or res.status>=500: raise TemporaryFailure(f'Source temporarily unavailable (HTTP {res.status}).')
             if res.status!=200: raise Unavailable(f'HTTP {res.status}: no document returned.')
             if res.getheader('Content-Encoding','identity').lower()!='identity': raise Unavailable('Unexpected response encoding.')
             mime=res.getheader('Content-Type','').split(';')[0].lower(); total=int(res.getheader('Content-Length') or 0)
-            limit=2*1024*1024 if mime=='text/html' else MAX_SIZE
+            is_markup=mime in {'text/html','application/xhtml+xml'}
+            limit=5*1024*1024 if is_markup else MAX_SIZE
             if total>limit: raise Unavailable('File exceeds size limit.')
             body=bytearray();start=time.monotonic();last=start
             while True:
@@ -78,10 +101,10 @@ def fetch(url, check, progress, rate=0):
                     wait=len(body)/(rate*1024)-(time.monotonic()-start)
                     while wait>0:check();s=min(.2,wait);time.sleep(s);wait-=s
                 now=time.monotonic()
-                if mime!='text/html' and (now-last>.2 or len(body)==total):progress(len(body),total,len(body)/max(.01,now-start));last=now
+                if not is_markup and (now-last>.2 or len(body)==total):progress(len(body),total,len(body)/max(.01,now-start));last=now
                 if now-start>300:raise TemporaryFailure('Transfer timed out.')
             if total and total!=len(body):raise TemporaryFailure('Incomplete response.')
-            if mime!='text/html':progress(len(body),total or len(body),0)
+            if not is_markup:progress(len(body),total or len(body),0)
             message=Message();message['Content-Disposition']=res.getheader('Content-Disposition','')
             return bytes(body),mime,message.get_filename(),url
         except (OSError,http.client.HTTPException) as e:raise TemporaryFailure('Network connection failed or timed out.') from e
@@ -89,23 +112,53 @@ def fetch(url, check, progress, rate=0):
     raise Unavailable('Too many redirects.')
 
 class PublicLinks(HTMLParser):
-    def __init__(self):super().__init__(convert_charrefs=True);self.links=[];self.current=None;self.title='';self.in_title=False
+    """Discover only ordinary visible public file anchors, never script/embed data.
+
+    An explicit download attribute, a document MIME type, or an explicit file
+    suffix may identify an extensionless or direct public file. Generic buttons
+    and dynamic actions are observations, not endpoints to synthesize.
+    """
+    VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
+    HIDDEN={'script','style','template','noscript','head','iframe','svg','object'}
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links=[];self.title='';self.in_title=False
+        self.stack=[];self.controls=0;self.current=None
     def handle_starttag(self,tag,attrs):
-        a=dict(attrs)
+        a={k:(v if v is not None else '') for k,v in attrs}
         if tag=='title':self.in_title=True
         if tag=='meta' and a.get('property')=='og:title':self.title=a.get('content','')
-        if tag=='a':self.current=[a, '']
+        blocked=bool(self.stack and self.stack[-1][1]) or tag in self.HIDDEN or (
+            'hidden' in a or 'inert' in a or 'disabled' in a or
+            a.get('aria-hidden','').lower()=='true' or a.get('aria-disabled','').lower()=='true' or
+            bool(re.search(r'(?:display\s*:\s*none|visibility\s*:\s*hidden)',a.get('style',''),re.I)) or
+            bool(re.search(r'(?:^|[\s_-])(?:hidden|disabled|locked|premium|paywall|preview)(?:$|[\s_-])',a.get('class',''),re.I)))
+        if tag not in self.VOID:self.stack.append((tag,blocked))
+        if tag in {'a','button'} and not blocked:self.current=[tag,a,'']
+    def handle_startendtag(self,tag,attrs):
+        self.handle_starttag(tag,attrs)
+        if tag not in self.VOID:self.handle_endtag(tag)
     def handle_data(self,data):
         if self.in_title and not self.title:self.title=data.strip()
-        if self.current is not None:self.current[1]+=data
+        if self.current is not None and not (self.stack and self.stack[-1][1]):self.current[2]+=data
     def handle_endtag(self,tag):
         if tag=='title':self.in_title=False
-        if tag=='a' and self.current is not None:
-            a,label=self.current;self.current=None
-            # Only explicit public file download anchors, not embed/preview/internal APIs.
-            href=a.get('href','');ext=Path(urlsplit(href).path).suffix.lower().lstrip('.')
-            if href and ext in EXTS and ('download' in a or re.search(r'\bdownload\b|تنزيل|تحميل',label,re.I)):
-                if not any(x in (a.get('class','')+' '+a.get('aria-label','')).lower() for x in ('disabled','preview','locked')): self.links.append(href)
+        if self.current is not None and tag==self.current[0]:
+            kind,a,label=self.current;self.current=None
+            label=' '.join([label,a.get('aria-label',''),a.get('title','')]).strip()
+            if ('download' in a or DOWNLOAD_LABEL.search(label)) and not AUTH_LABEL.search(label):
+                self.controls+=1
+                href=a.get('href','').strip()
+                if kind=='a' and href:
+                    try:
+                        p=urlsplit(href);path=unquote(p.path)
+                        if p.scheme not in ('','https') or BLOCKED_ROUTE.search(path):raise ValueError()
+                        if explicit_file(path) or 'download' in a or a.get('type','').split(';')[0].lower() in DOCUMENT_MIME or PUBLIC_DOWNLOAD.fullmatch(path):
+                            if href not in self.links:self.links.append(href)
+                    except ValueError:pass
+        for index in range(len(self.stack)-1,-1,-1):
+            if self.stack[index][0]==tag:
+                del self.stack[index:];break
 
 def zip_kind(data):
     try:
@@ -146,18 +199,27 @@ def identify(data,mime='',filename=''):
 def acquire(url,check,progress,rate=0,transport=fetch):
     data,mime,filename,final=transport(url,check,progress,rate)
     title=safe_name(filename or name_for_url(final))
-    if mime=='text/html':
+    if html_type(mime,data):
         p=urlsplit(final)
-        if p.hostname not in ('scribd.com','www.scribd.com'):raise Unavailable('Not a direct document link.')
-        parser=PublicLinks();parser.feed(data.decode('utf-8','replace'))
-        if not parser.links:raise Unavailable('No public download link was offered. Use the official download option or import a permitted file.')
+        if not scribd_host(p.hostname):raise Unavailable('Not a direct document link. Open the official source to download or import a permitted file.')
+        parser=PublicLinks();parser.feed(data.decode('utf-8','replace'));parser.close()
+        if not parser.links:
+            if parser.controls:raise Unavailable('Scribd shows a download control, but no direct anonymous file link. Open the source to use its official download option.')
+            raise Unavailable('Scribd did not offer a public anonymous download link. Open the source or import a permitted file.')
+        transient=None
         for link in parser.links[:5]:
             check()
             try:
-                result=transport(checked_url(urljoin(final,link)),check,progress,rate)
-                doc,mt,fn,_=result; kind=identify(doc,mt,fn or link);return doc,kind,safe_name(fn or parser.title or title)
+                resolved=checked_url(urljoin(final,link))
+                if resolved==final:continue
+                doc,mt,fn,_=transport(resolved,check,progress,rate)
+                if html_type(mt,doc):continue # login/paywall/HTML is never a file
+                kind=identify(doc,mt,fn or link)
+                return doc,kind,safe_name(fn or parser.title or title)
+            except TemporaryFailure as exc:transient=exc
             except (Unavailable,ValueError):continue
-        raise Unavailable('The public links did not return a downloadable document.')
+        if transient is not None:raise transient
+        raise Unavailable('Scribd offered a link, but it did not return a public downloadable file. Open the source or import a permitted file.')
     return data,identify(data,mime,filename or final),title
 
 def extract_text(data,kind,check):

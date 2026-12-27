@@ -1,3 +1,10 @@
+# 0.6.3
+
+- Improve anonymous public document resolution: explicit file MIME/download attributes, localized Scribd document hosts and visible public download anchors.
+- Classify unavailable controls, sign-in/non-document redirects and markup returned in place of a file; never guess private endpoints.
+- Independent single and actual bulk live download tests, with separate Scribd outcome reporting.
+- Bilingual messages for Scribd availability and REA runtime evidence.
+
 # 0.6.2
 
 - Fix inherited foreground and canvas colors in the dark theme, discovered in the installed-app screenshots.
