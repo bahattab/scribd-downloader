@@ -1,0 +1,189 @@
+{
+  "schema": 1,
+  "observed_utc": "2026-12-27T18:58:37.679491+00:00",
+  "source_sha256": "21a45536a1defad09a80a79cf7fe7a534b017883d020d140d4e31c23e86c231e",
+  "visible_search_constant_sha256": "0010b7039d9d423156689d5e4c38d3ba7045d1e888920d91c85c3d352cc80d61",
+  "browser_exact_constant_status": "Original copied _VISIBLE_SEARCH failed in read-only browser evaluator: HTMLElement is undefined there; TypeError Right-hand side of 'instanceof' is not an object. This evaluator is not the production Chrome CDP context.",
+  "browser_equivalent_projection": "Sole evaluator adaptation: replace !(e instanceof HTMLElement) with !(typeof e.tagName === 'string'). All remaining DOM projection logic preserved; exact production constant not verified end-to-end in this live browser.",
+  "full_live_counts": [
+    40,
+    40,
+    30
+  ],
+  "page_two_new_content_IDs": 40,
+  "sample_note": "Six exact first public projected cards per page transcribed unchanged from browser evaluator output, 18 total run through production Python. Complete browser counts are separate from Python sample counts. No downloaded audio test here.",
+  "runs": [
+    {
+      "raw": {
+        "cards": [
+          {
+            "title": "Science Vs",
+            "url": "https://www.everand.com/podcast-show/414113474/Science-Vs"
+          },
+          {
+            "title": "Why is stopping antidepressants so tricky?: One in nine Americans adults is on antidepressants.",
+            "url": "https://www.everand.com/podcast/1103161616/Why-is-stopping-antidepressants-so-tricky-One-in-nine-Americans-adults-is-on-antidepressants"
+          },
+          {
+            "title": "On the Wings of a Butterfly",
+            "url": "https://www.everand.com/podcast/1094996415/On-the-Wings-of-a-Butterfly"
+          },
+          {
+            "title": "The Science vs Myth of Treadmill Running",
+            "url": "https://www.everand.com/podcast/1104148188/The-Science-vs-Myth-of-Treadmill-Running"
+          },
+          {
+            "title": "Episode 100: Unsolved Problems in Science: In this special celebratory 100th episode, I discuss six major unsolved problems in science: the P vs NP problem in computer science, the mystery of dark matter in physics, the existence of the island of stability in chemistry, the historical occurre...",
+            "url": "https://www.everand.com/podcast/448069097/Episode-100-Unsolved-Problems-in-Science-In-this-special-celebratory-100th-episode-I-discuss-six-major-unsolved-problems-in-science-the-P-vs-NP-pr"
+          },
+          {
+            "title": "Measure for Measure",
+            "url": "https://www.everand.com/podcast/1078186444/Measure-for-Measure"
+          }
+        ],
+        "challenge": false,
+        "empty": false,
+        "nextEnabled": true,
+        "paginationText": "1 - 40 of 18,387 results for \"Science Vs\"",
+        "ready": "complete",
+        "url": "https://www.everand.com/search?query=Science+Vs&content_type=podcasts&ct_lang=0&filters=%7B%22language%22%3A%5B%220%22%5D%7D&page=1",
+        "visibleCards": 40,
+        "fullProjectedCount": 40
+      },
+      "python_result": {
+        "wanted": [
+          "Science Vs",
+          1,
+          true
+        ],
+        "state": "success",
+        "project_cards_count": 6,
+        "state_card_count": 6,
+        "parsed_count": 6,
+        "reported_total": 18387,
+        "has_next_page": true,
+        "kind_breakdown": {
+          "show": 1,
+          "episode": 5
+        },
+        "all_public_listings": true,
+        "all_titles_preserved": true
+      }
+    },
+    {
+      "raw": {
+        "cards": [
+          {
+            "title": "Ayahuasca: WTF is up with DMT?",
+            "url": "https://www.everand.com/podcast/692400650/Ayahuasca-WTF-is-up-with-DMT"
+          },
+          {
+            "title": "Sex Drive: The Dirrrrrrty Science",
+            "url": "https://www.everand.com/podcast/656122377/Sex-Drive-The-Dirrrrrrty-Science"
+          },
+          {
+            "title": "I’ll Be Dammed: Beavers Fighting Climate Change",
+            "url": "https://www.everand.com/podcast/642795900/I-ll-Be-Dammed-Beavers-Fighting-Climate-Change"
+          },
+          {
+            "title": "Spanish Sensuality & Science with Pere Estupinyà: Spanish Sensuality and Science with Pere Estupinyà",
+            "url": "https://www.everand.com/podcast/418204483/Spanish-Sensuality-Science-with-Pere-Estupinya-Spanish-Sensuality-and-Science-with-Pere-Estupinya"
+          },
+          {
+            "title": "Presenting: Science Vs. Joe Rogan: The Malone Interview",
+            "url": "https://www.everand.com/podcast/560627515/Presenting-Science-Vs-Joe-Rogan-The-Malone-Interview"
+          },
+          {
+            "title": "Seed Oils: Is Your Canola Oil Killing You?",
+            "url": "https://www.everand.com/podcast/680244200/Seed-Oils-Is-Your-Canola-Oil-Killing-You"
+          }
+        ],
+        "challenge": false,
+        "empty": false,
+        "nextEnabled": true,
+        "paginationText": "41 - 80 of 18,387 results for \"Science Vs\"",
+        "ready": "complete",
+        "url": "https://www.everand.com/search?query=Science+Vs&content_type=podcasts&ct_lang=0&filters=%7B%22language%22%3A%5B%220%22%5D%7D&page=2",
+        "visibleCards": 40,
+        "fullProjectedCount": 40
+      },
+      "python_result": {
+        "wanted": [
+          "Science Vs",
+          2,
+          true
+        ],
+        "state": "success",
+        "project_cards_count": 6,
+        "state_card_count": 6,
+        "parsed_count": 6,
+        "reported_total": 18387,
+        "has_next_page": true,
+        "kind_breakdown": {
+          "show": 0,
+          "episode": 6
+        },
+        "all_public_listings": true,
+        "all_titles_preserved": true
+      }
+    },
+    {
+      "raw": {
+        "cards": [
+          {
+            "title": "The war of art ركن القهوة | لماذا نهرب من أحلامنا؟ | ملخص كتاب حرب الفن: <div style=\"text-align: right;\">بمقدار الوقت الذي ستشرب فيه فنجان قهوتك، تأخذك هذه الحلقة في جولة سريعة ودافئة بين <br>&nbsp;. صفحات كتاب \"حرب الفن</div><div style=\"text-a",
+            "url": "https://www.everand.com/podcast/1108056072/The-war-of-art-%D8%B1%D9%83%D9%86-%D8%A7%D9%84%D9%82%D9%87%D9%88%D8%A9-%D9%84%D9%85%D8%A7%D8%B0%D8%A7-%D9%86%D9%87%D8%B1%D8%A8-%D9%85%D9%86-%D8%A3%D8%AD%D9%84%D8%A7%D9%85%D9%86%D8%A7-%D9%85%D9%84%D8%AE%D8%B5-%D9%83%D8%AA%D8%A7%D8%A8-%D8%AD%D8%B1%D8%A8-%D8%A7%D9%84%D9%81%D9%86-div-style-text-align-right-%D8%A8%D9%85%D9%82%D8%AF%D8%A7%D8%B1-%D8%A7%D9%84%D9%88%D9%82%D8%AA-%D8%A7%D9%84%D8%B0%D9%8A-%D8%B3%D8%AA%D8%B4%D8%B1%D8%A8-%D9%81%D9%8A%D9%87-%D9%81%D9%86%D8%AC%D8%A7%D9%86-%D9%82%D9%87%D9%88%D8%AA%D9%83-%D8%AA%D8%A3%D8%AE%D8%B0"
+          },
+          {
+            "title": "Roman Space Telescope Dr. McEnery | تلسكوب رومان مع د.مكنري",
+            "url": "https://www.everand.com/podcast/1079584654/Roman-Space-Telescope-Dr-McEnery-%D8%AA%D9%84%D8%B3%D9%83%D9%88%D8%A8-%D8%B1%D9%88%D9%85%D8%A7%D9%86-%D9%85%D8%B9-%D8%AF-%D9%85%D9%83%D9%86%D8%B1%D9%8A"
+          },
+          {
+            "title": "سماء لاتُرى مع د. جوسلين بيل برنيل | The Invisible Sky with dr.Jocelyn bell Burnell",
+            "url": "https://www.everand.com/podcast/1003246791/%D8%B3%D9%85%D8%A7%D8%A1-%D9%84%D8%A7%D8%AA%D9%8F%D8%B1%D9%89-%D9%85%D8%B9-%D8%AF-%D8%AC%D9%88%D8%B3%D9%84%D9%8A%D9%86-%D8%A8%D9%8A%D9%84-%D8%A8%D8%B1%D9%86%D9%8A%D9%84-The-Invisible-Sky-with-dr-Jocelyn-bell-Burnell"
+          },
+          {
+            "title": "دوامة الزمكان | مع لانا العباسي",
+            "url": "https://www.everand.com/podcast/1086997470/%D8%AF%D9%88%D8%A7%D9%85%D8%A9-%D8%A7%D9%84%D8%B2%D9%85%D9%83%D8%A7%D9%86-%D9%85%D8%B9-%D9%84%D8%A7%D9%86%D8%A7-%D8%A7%D9%84%D8%B9%D8%A8%D8%A7%D8%B3%D9%8A"
+          },
+          {
+            "title": "قصة أقلية الروهينقا المسلمة في ميانمار",
+            "url": "https://www.everand.com/podcast/762284760/%D9%82%D8%B5%D8%A9-%D8%A3%D9%82%D9%84%D9%8A%D8%A9-%D8%A7%D9%84%D8%B1%D9%88%D9%87%D9%8A%D9%86%D9%82%D8%A7-%D8%A7%D9%84%D9%85%D8%B3%D9%84%D9%85%D8%A9-%D9%81%D9%8A-%D9%85%D9%8A%D8%A7%D9%86%D9%85%D8%A7%D8%B1"
+          },
+          {
+            "title": "كيف ستنتهي حرب غزة",
+            "url": "https://www.everand.com/podcast/759959737/%D9%83%D9%8A%D9%81-%D8%B3%D8%AA%D9%86%D8%AA%D9%87%D9%8A-%D8%AD%D8%B1%D8%A8-%D8%BA%D8%B2%D8%A9"
+          }
+        ],
+        "challenge": false,
+        "empty": false,
+        "nextEnabled": null,
+        "paginationText": "1 - 30 of 30 results for \"بودكاست فنجان\"",
+        "ready": "complete",
+        "url": "https://www.everand.com/search?query=%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA+%D9%81%D9%86%D8%AC%D8%A7%D9%86&ct_lang=0&filters=%7B%22language%22%3A%5B%220%22%5D%7D&content_type=podcasts&page=1",
+        "visibleCards": 30,
+        "fullProjectedCount": 30
+      },
+      "python_result": {
+        "wanted": [
+          "بودكاست فنجان",
+          1,
+          true
+        ],
+        "state": "success",
+        "project_cards_count": 6,
+        "state_card_count": 6,
+        "parsed_count": 6,
+        "reported_total": 30,
+        "has_next_page": false,
+        "kind_breakdown": {
+          "show": 0,
+          "episode": 6
+        },
+        "all_public_listings": true,
+        "all_titles_preserved": true
+      }
+    }
+  ],
+  "browser": "Cloud Chrome public anonymous browser. No sign in, no private source or network inspection."
+}
