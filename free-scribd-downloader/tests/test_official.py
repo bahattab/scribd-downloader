@@ -30,7 +30,7 @@ class OfficialTests(unittest.TestCase):
             try:
                 entry=catalog()[0];url=entry['scribdUrl'];args=(['pdf'],'','',True,True)
                 with self.assertRaises(ValueError):
-                    m.add([url,'https://scribd.com/document/999'],*args,official=True)
+                    m.add([url,'https://example.org/document/999'],*args,official=True)
                 self.assertEqual(m.snapshot()['jobs'],[])
                 with self.assertRaises(ValueError):
                     m.add([url],['pdf'],'','',False,True,official=True)
@@ -41,4 +41,6 @@ class OfficialTests(unittest.TestCase):
                 self.assertEqual(j['source'],url);self.assertEqual(j['sourceType'],'official')
                 self.assertEqual(j['official'],entry);self.assertFalse(j['identityVerified'])
                 self.assertEqual(m.add([url],*args,official=True)['duplicates'],1)
+                unknown=m.add(['https://www.scribd.com/document/999/Some-Title'],*args,official=True)['ids'][0]
+                j=m.snapshot()['jobs'][-1];self.assertEqual(j['id'],unknown);self.assertEqual(j['official']['matchScope'],'pending');self.assertFalse(j['identityVerified'])
             finally:m.close()

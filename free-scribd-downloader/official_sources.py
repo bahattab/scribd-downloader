@@ -6,6 +6,7 @@ Never infer a match from a slug alone or silently substitute a different edition
 import copy
 import hashlib
 import re
+from discovery import discover, scribd_parts
 from documents import checked_url, scribd_host, SCRIBD_PAGE, urlsplit, fetch, identify, Unavailable
 
 SOURCES = {
@@ -37,11 +38,18 @@ def source_for(url):
                         exactScribdFile=False)
     raise ValueError('No verified official edition for this Scribd document. No files queued.')
 
+def request_for(url):
+    try:return source_for(url)
+    except ValueError:
+        ident,slug=scribd_parts(url)
+        return {'id':ident,'title':slug.replace('-',' ') or ident,'matchScope':'pending','exactScribdFile':False,'originalPages':None,'pages':None,'url':None,'publisher':None}
+
 def catalog():
     return [source_for(s['scribdUrl']) for s in SOURCES.values()]
 
 def acquire_official(original, check, progress, rate=0, transport=fetch):
-    spec = source_for(original)
+    try:spec = source_for(original)
+    except ValueError:return discover(original,check,progress,rate,transport)
     payload,mime,filename,final = transport(spec['url'],check,progress,rate)
     check()
     if (final != spec['url'] or mime != 'application/pdf' or

@@ -3,7 +3,8 @@ from __future__ import annotations
 import copy, json, os, threading, time, uuid, subprocess, sys
 from pathlib import Path
 from documents import *
-from official_sources import source_for, catalog, acquire_official
+from official_sources import request_for, catalog, acquire_official
+from discovery import DiscoveryUnavailable
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -47,7 +48,7 @@ class TransferManager:
             sources=list(dict.fromkeys(checked_url(x) for x in urls))
         source_type='local' if local else 'official' if official else 'url'
         # Validate the entire batch before modifying the queue.
-        specs={url:source_for(url) for url in sources} if official else {}
+        specs={url:request_for(url) for url in sources} if official else {}
         created=[];duplicates=0
         with self.lock:
             if len(self.jobs)+len(sources)>1000:raise ValueError('Queue history capacity is 1,000; remove old records.')
@@ -56,7 +57,7 @@ class TransferManager:
                 id=uuid.uuid4().hex; title=safe_name(url) if local else name_for_url(url)
                 j={'id':id,'source':url,'sourceType':source_type,'title':title,'formats':formats,'category':category,'folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[], 'formatErrors':{},'logs':[],'retryAt':0}
                 if official:
-                    j.update(title=specs[url]['title']+' - Official edition',official=specs[url],identityVerified=False)
+                    j.update(title=specs[url]['title']+(' - Official edition' if specs[url]['url'] else ' - Official search'),official=specs[url],identityVerified=False,candidates=[])
                 if local:
                     j['kind']=kind;(self.uploads/id).write_bytes(local[1])
                 self.jobs.append(j);created.append(id);self.log(j,'Added to queue')
@@ -126,7 +127,9 @@ class TransferManager:
                 data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
             elif j['sourceType']=='official':
                 data,kind,title,spec=acquire_official(j['source'],check,progress,self.settings['rate'])
-                update(official=spec,identityVerified=True)
+                if j['outputs'] and j.get('official',{}).get('sha256') != spec['sha256']:
+                    raise Unavailable('Official PDF changed since earlier outputs; remove and re-add to avoid mixing editions.')
+                update(official=spec,identityVerified=True,candidates=[])
                 with self.lock:self.log(j,'Verified official PDF (SHA-256): '+spec['publisher']);self.save()
             else:data,kind,title=self.acquirer(j['source'],check,progress,self.settings['rate'])
             update(title=title,status='Converting',progress=85,speed=0,bytes=len(data),total=len(data),kind=kind,formatErrors={})
@@ -146,6 +149,9 @@ class TransferManager:
         except TemporaryFailure as e:
             message=str(e)
             if j['attempt']<=self.settings['retries']:status='Queued'
+        except DiscoveryUnavailable as e:
+            status='Unavailable';message=str(e)
+            with self.lock:j['candidates']=e.candidates
         except Unavailable as e:status='Unavailable';message=str(e)
         except Exception as e:message=f'{type(e).__name__}: {e}'
         finally:

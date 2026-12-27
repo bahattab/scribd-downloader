@@ -75,7 +75,7 @@ def fetch(url, check, progress, rate=0):
         address=next((ip for ip in addresses if ':' not in ip),addresses[0]); conn=PinnedHTTPS(p.hostname,address)
         try:
             path=quote(p.path or '/',safe="/%:@!$&'()*+,;=-._~")+('?' + quote(p.query,safe="%=&?/:+!$'()*;,.-_~") if p.query else '')
-            conn.request('GET',path,headers={'User-Agent':'Free-Scribd-Downloader/0.6.4','Accept':'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html','Accept-Encoding':'identity','Connection':'close'})
+            conn.request('GET',path,headers={'User-Agent':'Free-Scribd-Downloader/0.6.4','Accept':'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html,application/json,application/atom+xml','Accept-Encoding':'identity','Connection':'close'})
             res=conn.getresponse()
             if res.status in (301,302,303,307,308):
                 loc=res.getheader('Location');
