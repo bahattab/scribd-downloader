@@ -7,12 +7,12 @@ from manager import TransferManager,fixture_pdf,MAX_SIZE
 from documents import safe_name
 from image_import import images_to_pdf, MAX_IMAGE_COUNT, MAX_IMAGE_INPUT_BYTES
 from browser_handoff import BrowserHandoffs, extension_origin
-from clipboard_links import windows_clipboard_links
+from clipboard_links import windows_clipboard_links, watch_clipboard
 from desktop_runtime import (RUNTIME_FILE, RuntimeLog, desktop_evidence, notify,
-                             prepare_stdio, prove, verified_endpoint, write_endpoint)
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.12'
+                             prepare_stdio, prove, verified_endpoint, write_endpoint, raise_clipboard_window)
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.13'
 
-def make_server(manager, port=0, runtime_secret=None):
+def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
     token=secrets.token_urlsafe(32)
     handoffs=BrowserHandoffs(manager._store_search_result)
     extension_folder=(Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else ROOT)/'browser-extension'
@@ -97,6 +97,13 @@ def make_server(manager, port=0, runtime_secret=None):
                         if v!={}:raise ValueError('Invalid clipboard-link request.')
                         try:result={'links':windows_clipboard_links()}
                         except (OSError,ValueError):result={'links':[]}
+                    elif p=='/api/clipboard-watch':
+                        if not isinstance(v,dict) or set(v)!={'cursor'} or (v['cursor'] is not None and (type(v['cursor']) is not int or not 0<=v['cursor']<=0xffffffff)):
+                            raise ValueError('Invalid clipboard cursor.')
+                        result=watch_clipboard(v['cursor'],lambda: manager.settings.get('clipboardMonitor') is True and not manager.closed)
+                    elif p=='/api/clipboard-focus':
+                        if v!={}:raise ValueError('Invalid clipboard focus request.')
+                        result={'focused':bool(desktop_window and manager.settings.get('clipboardMonitor') and raise_clipboard_window())}
                     elif p=='/api/podcast-preview':result=manager.preview_podcasts(v.get('url'))
                     elif p=='/api/podcast-search':result=manager.search_podcasts(v.get('query'),v.get('kind','all'),v.get('page',1),v.get('source','auto'),v.get('visible',False))
                     elif p=='/api/browser-handoff-start':result=handoffs.start(v.get('query'),v.get('kind','all'),v.get('page',1),self.server.server_port,extension_folder)
@@ -219,7 +226,7 @@ def main():
         runtime_log=RuntimeLog(base)
         runtime_log.event('engine-starting')
         secret=secrets.token_hex(32)
-        manager=TransferManager(base);server=make_server(manager,args.port,runtime_secret=secret)
+        manager=TransferManager(base);server=make_server(manager,args.port,runtime_secret=secret,desktop_window=not args.no_browser)
         url=f'http://127.0.0.1:{server.server_port}/'
         write_endpoint(base,server.server_port,secret)
         print('Free Scribd Downloader '+VERSION+' • '+url,flush=True)

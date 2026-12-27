@@ -1,6 +1,6 @@
 ; Inno Setup 6 — per-user Windows application installer.
 #ifndef AppVersion
-  #define AppVersion "0.6.12"
+  #define AppVersion "0.6.13"
 #endif
 
 [Setup]

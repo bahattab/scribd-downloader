@@ -66,7 +66,7 @@ class TransferManager:
         self.home=Path(home);self.home.mkdir(parents=True,exist_ok=True);self.uploads=self.home/'imports';self.uploads.mkdir(exist_ok=True)
         self.file=self.home/'queue.json';self.lock=threading.RLock();self.running={};self.closed=False;self.acquirer=acquirer;self.logs=[];self.samples=[];self.podcast_previews={};self.podcast_searches={}
         default=Path(default_folder) if default_folder else Path.home()/'Downloads'/'Free Scribd Downloader'
-        self.settings={'folder':str(default),'workers':2,'rate':0,'retries':1,'theme':'light','language':'ar','globalPaused':False};self.jobs=[]
+        self.settings={'folder':str(default),'workers':2,'rate':0,'retries':1,'theme':'light','language':'ar','globalPaused':False,'clipboardMonitor':True};self.jobs=[]
         if self.file.exists():
             saved=json.loads(self.file.read_text(encoding='utf-8'));self.settings.update(saved['settings']);self.jobs=saved['jobs']
         effective,preferred=initial_folder(self.settings.get('preferredFolder',self.settings['folder']),default,self.home)
@@ -312,6 +312,9 @@ class TransferManager:
                 if key in values:
                     if values[key] not in allowed:raise ValueError('Invalid preference.')
                     option[key]=values[key]
+            if 'clipboardMonitor' in values:
+                if type(values['clipboardMonitor']) is not bool:raise ValueError('Invalid clipboard monitoring preference.')
+                option['clipboardMonitor']=values['clipboardMonitor']
             if 'folder' in values:
                 option['folder']=existing_folder(values['folder']);option.pop('preferredFolder',None)
             old_settings=self.settings
@@ -423,7 +426,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.12','officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.13','officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             j=next((j for j in self.jobs if j['id']==id),None)

@@ -61,6 +61,6 @@ def main():
     except Exception as error:
         report['error']=type(error).__name__+': '+str(error)[:250]
     args.report.parent.mkdir(parents=True,exist_ok=True);args.report.write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
-    args.har.write_text(json.dumps({'log':{'version':'1.2','creator':{'name':'Free Scribd Downloader QA','version':'0.6.12'},'entries':ENTRIES}},indent=2),encoding='utf-8')
+    args.har.write_text(json.dumps({'log':{'version':'1.2','creator':{'name':'Free Scribd Downloader QA','version':'0.6.13'},'entries':ENTRIES}},indent=2),encoding='utf-8')
     print(json.dumps(report,indent=2));return 0 if report['ok'] else 1
 if __name__=='__main__':raise SystemExit(main())

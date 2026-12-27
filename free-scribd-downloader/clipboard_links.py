@@ -1,4 +1,4 @@
-"""Read only bounded, user-requested public HTTPS URL candidates from clipboard.
+"""Read bounded public HTTPS URL candidates from the Windows clipboard.
 
 No result is fetched or stored. Actual downloads still pin publicly resolved IPs
 through documents.fetch and require the user's permission confirmation.
@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from urllib.parse import urlsplit
 
-from documents import normalize_input_url
+from documents import normalize_input_url, scribd_host, slideshare_host, explicit_file
 
 MAX_CLIPBOARD_BYTES = 256 * 1024
 MAX_CLIPBOARD_LINKS = 100
@@ -53,7 +54,79 @@ def extract_clipboard_links(text):
     return list(unique)
 
 
-def windows_clipboard_links():
+def supported_clipboard_links(links):
+    """Classify recognizable inputs without fetching anything.
+    
+    Unknown publisher pages/extensionless RSS URLs remain manually addable.
+    Never send unrelated clipboard URLs to the automatic dialog.
+    """
+    result = []
+    for value in links[:MAX_CLIPBOARD_LINKS]:
+        try:
+            url = public_input_url(value)
+            p = urlsplit(url)
+        except (ValueError, TypeError):
+            continue
+        if p.hostname in {'everand.com', 'www.everand.com'}:
+            kind = 'podcast' if re.fullmatch(r'/(?:podcast-show|podcast|listen/podcast)/[0-9]+(?:/[^/]+)?/?', p.path) else None
+        elif scribd_host(p.hostname) or slideshare_host(p.hostname) or explicit_file(p.path):
+            kind = 'document'
+        elif p.path.lower().endswith(('.rss', '.xml')) or re.search(r'/(?:rss|feed)/?$', p.path, re.I):
+            kind = 'podcast'
+        else:
+            kind = None
+        if kind and {'kind': kind, 'url': url} not in result:
+            result.append({'kind': kind, 'url': url})
+    return result
+
+
+class ClipboardBusy(Exception):
+    pass
+
+
+def windows_clipboard_sequence():
+    if os.name != 'nt':
+        return None
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.WinDLL('user32', use_last_error=True)
+    user.GetClipboardSequenceNumber.argtypes = []
+    user.GetClipboardSequenceNumber.restype = wintypes.DWORD
+    return int(user.GetClipboardSequenceNumber())
+
+
+def watch_clipboard(cursor, enabled, *, timeout=8, sequence=windows_clipboard_sequence, read=None):
+    """Authenticated UI long poll; no observation of clipboard at startup.
+    
+    A busy clipboard is retried, and a concurrent copy is never associated
+    with the preceding sequence. Nothing is logged or written to disk.
+    """
+    read = read or (lambda: windows_clipboard_links(strict=True))
+    if not enabled():
+        return {'supported': os.name == 'nt', 'cursor': None, 'entries': []}
+    current = sequence()
+    if current is None:
+        return {'supported': False, 'cursor': None, 'entries': []}
+    if cursor is None:
+        return {'supported': True, 'cursor': current, 'entries': []}
+    deadline = time.monotonic() + timeout
+    while enabled():
+        current = sequence()
+        if current != cursor:
+            try:
+                links = read()
+            except (ClipboardBusy, OSError):
+                pass
+            else:
+                if sequence() == current and enabled():
+                    return {'supported': True, 'cursor': current, 'entries': supported_clipboard_links(links)}
+        if time.monotonic() >= deadline:
+            return {'supported': True, 'cursor': cursor, 'entries': []}
+        time.sleep(.15)
+    return {'supported': True, 'cursor': None, 'entries': []}
+
+
+def windows_clipboard_links(*, strict=False):
     if os.name != 'nt':
         return []
     import ctypes
@@ -73,6 +146,7 @@ def windows_clipboard_links():
     kernel.GlobalUnlock.argtypes = [wintypes.HANDLE]
     kernel.GlobalUnlock.restype = wintypes.BOOL
     if not user.OpenClipboard(None):
+        if strict: raise ClipboardBusy()
         return []
     try:
         handle = user.GetClipboardData(13)  # CF_UNICODETEXT
@@ -83,6 +157,7 @@ def windows_clipboard_links():
             return []
         ptr = kernel.GlobalLock(handle)
         if not ptr:
+            if strict: raise ClipboardBusy()
             return []
         try:
             raw = ctypes.string_at(ptr, size)

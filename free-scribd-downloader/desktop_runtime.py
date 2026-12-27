@@ -167,3 +167,36 @@ def verified_endpoint(base: Path) -> str | None:
     except (OSError, ValueError, TypeError, http.client.HTTPException, RecursionError):
         return None
     return None
+
+
+def raise_clipboard_window():
+    """Restore the existing desktop UI, or flash when foreground is denied.
+
+    The app runs its loopback UI in Edge app mode. Windows can reject foreground
+    activation by background processes; never simulate input or steal focus by
+    attaching threads. Only match the application's exact window title.
+    """
+    if os.name != 'nt':
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.WinDLL('user32', use_last_error=True)
+    user.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user.FindWindowW.restype = wintypes.HWND
+    user.IsIconic.argtypes = [wintypes.HWND]
+    user.IsIconic.restype = wintypes.BOOL
+    user.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
+    user.ShowWindowAsync.restype = wintypes.BOOL
+    user.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user.SetForegroundWindow.restype = wintypes.BOOL
+    user.FlashWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
+    user.FlashWindow.restype = wintypes.BOOL
+    for title in ('Free Scribd Downloader', 'Free Scribd Downloader - Microsoft Edge'):
+        hwnd = user.FindWindowW('Chrome_WidgetWin_1', title)
+        if hwnd:
+            if user.IsIconic(hwnd):
+                user.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
+            if not user.SetForegroundWindow(hwnd):
+                user.FlashWindow(hwnd, True)
+            return True
+    return False

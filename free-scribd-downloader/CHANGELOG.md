@@ -1,3 +1,10 @@
+# 0.6.13
+
+- Windows native clipboard change detection while the application UI is open; recognizable document and podcast links automatically open the corresponding review dialog, without auto-submission or network acquisition.
+- Bounded deduplication and deferred review when another dialog is open; preserve manual draft text. Detect only newly copied content, with a persistent default-on preference and manual Add/Paste fallback.
+- Best-effort Windows desktop restore/activation; foreground focus remains subject to operating-system policy. No clipboard content is persisted, logged or monitored after the UI closes.
+- Require real Windows clipboard-driven installed GUI smoke evidence before publication.
+
 # 0.6.12
 
 - Persist the last successful save directory for subsequent documents, podcast queues and local imports (including after restart).

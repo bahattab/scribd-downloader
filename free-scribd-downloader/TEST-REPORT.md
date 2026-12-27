@@ -1,3 +1,7 @@
+# 0.6.13 verification scope
+
+Publication requires the existing installed Windows and live download checks, plus the native clipboard auto-open smoke. The latter uses the Windows OS clipboard and installed EXE with real authenticated loopback UI, exercises new copies, heterogeneous input, deduplication, unrelated text, deferred dialogs, manual draft preservation, opt-out/re-enable and persistence, and checks no download/preview occurs without the user's action. The UI is browser-rendered; the Windows foreground policy is not guaranteed.
+
 # 0.6.12 verification scope
 
 The Windows release requires the queue editing/clipboard browser smoke tests, alongside previous public media/document, browser handoff and windowless lifecycle checks. The new optional publisher RSS diagnostic reads the multilingual observation fixture via explicit UTF-8; publication includes the actual positive or negative report. The 0.6.11 installed smoke and windowless checks passed; that build's supplementary Windows live RSS diagnostic failed before HTTP due to default Windows encoding (local actual HTTPS experiment succeeded). This is corrected here.

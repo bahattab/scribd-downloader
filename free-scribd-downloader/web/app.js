@@ -149,10 +149,81 @@ $('#useOfficial').onchange=officialPreview;$('#links').addEventListener('input',
 function clipboardLinks(values){if(!Array.isArray(values))return [];const links=[];for(const raw of values.slice(0,100)){if(typeof raw!=='string'||raw.length>2048||/[^\S\r\n]|[\r\n\\\x00-\x20]/.test(raw))continue;try{const url=new URL(raw);if(url.protocol!=='https:'||url.username||url.password||url.port||!url.hostname.includes('.')||url.hostname.endsWith('.')||/^\d+(?:\.\d+){3}$/.test(url.hostname))continue;url.hash='';if(!links.includes(url.href))links.push(url.href)}catch{}}return links}
 function clipboardTextLinks(text){return clipboardLinks(typeof text==='string'?Array.from(text.slice(0,262144).matchAll(/https:\/\/[^\s<>"']+/gi),m=>m[0].replace(/[.,;!?\])}]+$/g,'')):[])}
 function showClipboardNote(key){const note=$('#clipboardNote');note.hidden=!key;note.textContent=key?t(key):''}
-async function detectClipboard(generation,revision){try{const result=await api('/api/clipboard-links',{});const links=clipboardLinks(result.links);if(!links.length||generation!==addGeneration||revision!==addLinkRevision||!$('#addDialog').open||mode!=='url'||$('#links').value.trim())return;$('#links').value=links.join('\n');showClipboardNote('clipboardFound');officialPreview()}catch{/* Native clipboard is optional; no permission prompt is opened automatically. */}}
-async function manualClipboard(){if(clipboardManualBusy)return;const generation=addGeneration,revision=++addLinkRevision;clipboardManualBusy=true;try{let links=[];try{links=clipboardLinks((await api('/api/clipboard-links',{})).links)}catch{}if(generation!==addGeneration||revision!==addLinkRevision||!$('#addDialog').open||mode!=='url')return;if(!links.length&&navigator.clipboard?.readText){try{links=clipboardTextLinks(await navigator.clipboard.readText())}catch{if(generation===addGeneration&&$('#addDialog').open)toast(t('clipboardManual'));return}}if(generation!==addGeneration||revision!==addLinkRevision||!$('#addDialog').open||mode!=='url')return;if(!links.length){showClipboardNote('clipboardEmpty');return}$('#links').value=links.join('\n');showClipboardNote('clipboardFound');officialPreview()}finally{clipboardManualBusy=false}}
-function showAdd(which='url'){if($('#addDialog').open)return;const generation=++addGeneration;addLinkRevision=0;mode=which;$('#urlArea').hidden=which!=='url';$('#importArea').hidden=which!=='local';$('#addTitle').textContent=t(which==='url'?'add':'import');$('#jobFolder').value=state.settings.folder;$('#addError').textContent='';$('#authorized').checked=true;$('#useOfficial').checked=false;$('#officialChoice').hidden=which!=='url';showClipboardNote('');officialPreview();$('#addPaused').checked=false;$('#addDialog').showModal();if(which==='url'){$('#links').focus();if(!$('#links').value.trim())detectClipboard(generation,addLinkRevision)}}
+async function detectClipboard(generation,revision){try{const result=await api('/api/clipboard-links',{});const links=clipboardLinks(result.links);if(!links.length||generation!==addGeneration||revision!==addLinkRevision||!$('#addDialog').open||mode!=='url'||$('#links').value.trim())return;$('#links').value=links.join('\n');clipboardPending=clipboardPending.filter(item=>item.kind!=='document'||!links.includes(item.url));showClipboardNote('clipboardFound');officialPreview()}catch{/* Native clipboard is optional; no permission prompt is opened automatically. */}}
+async function manualClipboard(){if(clipboardManualBusy)return;const generation=addGeneration,revision=++addLinkRevision;clipboardManualBusy=true;try{let links=[];try{links=clipboardLinks((await api('/api/clipboard-links',{})).links)}catch{}if(generation!==addGeneration||revision!==addLinkRevision||!$('#addDialog').open||mode!=='url')return;if(!links.length&&navigator.clipboard?.readText){try{links=clipboardTextLinks(await navigator.clipboard.readText())}catch{if(generation===addGeneration&&$('#addDialog').open)toast(t('clipboardManual'));return}}if(generation!==addGeneration||revision!==addLinkRevision||!$('#addDialog').open||mode!=='url')return;if(!links.length){showClipboardNote('clipboardEmpty');return}$('#links').value=links.join('\n');clipboardPending=clipboardPending.filter(item=>item.kind!=='document'||!links.includes(item.url));showClipboardNote('clipboardFound');officialPreview()}finally{clipboardManualBusy=false}}
+function showAdd(which='url',automatic=false){if($('#addDialog').open)return;const generation=++addGeneration;addLinkRevision=0;mode=which;$('#urlArea').hidden=which!=='url';$('#importArea').hidden=which!=='local';$('#addTitle').textContent=t(which==='url'?'add':'import');$('#jobFolder').value=state.settings.folder;$('#addError').textContent='';$('#authorized').checked=true;$('#useOfficial').checked=false;$('#officialChoice').hidden=which!=='url';showClipboardNote('');officialPreview();$('#addPaused').checked=false;$('#addDialog').showModal();if(which==='url'){$('#links').focus();if(!automatic&&!$('#links').value.trim())detectClipboard(generation,addLinkRevision)}}
 
+
+
+Object.assign(en,{clipboardMonitor:'Automatically open Add when supported links are copied',clipboardMonitorHint:'Windows only; while the application window is open. No download starts until you confirm.',clipboardAutoFound:'Copied links detected automatically. Review before adding.'});
+Object.assign(ar,{clipboardMonitor:'فتح نافذة الإضافة تلقائيًّا عند نسخ روابط مدعومة',clipboardMonitorHint:'في ويندوز ما دامت نافذة البرنامج مفتوحة. لا يبدأ التنزيل دون تأكيدك.',clipboardAutoFound:'اكتُشفت روابط منسوخة تلقائيًّا. راجعها قبل الإضافة.'});
+let clipboardCursor=null,clipboardPending=[],clipboardSignature='',clipboardAutoDraft='',clipboardWatchRunning=false,clipboardEpoch=0;
+function processClipboardPending(){
+  if(!state.settings.clipboardMonitor||!clipboardPending.length||$('dialog[open]')||editingOpening||editingBusy||$('#submitAdd').disabled)return;
+  closeJobMenu();
+  // Preserve a closed manually edited draft. Replace only an untouched
+  // automatic draft; otherwise append without losing any manually typed line.
+  const first=clipboardPending[0];
+  if(first.kind==='document'){
+    let draft=$('#links').value;
+    if(draft===clipboardAutoDraft)draft='';
+    const lines=draft.split(/\r?\n/).filter(line=>line.trim());
+    const present=new Set(lines.map(line=>line.trim()));
+    const additions=[];
+    while(clipboardPending[0]?.kind==='document'){
+      const item=clipboardPending[0];
+      if(!present.has(item.url)&&lines.length+additions.length>=100)break;
+      clipboardPending.shift();
+      if(!present.has(item.url)){additions.push(item.url);present.add(item.url)}
+    }
+    if(!additions.length&&clipboardPending[0]===first)return;
+    if(!additions.length&&!lines.length)return;
+    const merged=[...lines,...additions].join('\n');
+    $('#links').value=merged;
+    clipboardAutoDraft=draft?'':merged;
+    showAdd('url',true);showClipboardNote('clipboardAutoFound');officialPreview();
+  }else{
+    clipboardPending.shift();showPodcast();$('#podcastUrl').value=first.url;$('#podcastUrl').focus();
+  }
+  // Native desktop restoration is best-effort under Windows foreground
+  // policies. A normal browser can always show the dialog in its own tab.
+  window.focus();api('/api/clipboard-focus',{}).catch(()=>{});
+}
+function acceptClipboardEntries(entries){
+  if(!Array.isArray(entries))return;
+  const normalized=[];
+  for(const item of entries.slice(0,100)){
+    const url=clipboardLinks([item?.url])[0];
+    if(!url||!['document','podcast'].includes(item.kind))continue;
+    if(!normalized.some(x=>x.kind===item.kind&&x.url===url))normalized.push({kind:item.kind,url});
+  }
+  const signature=JSON.stringify(normalized);
+  if(signature===clipboardSignature)return;
+  clipboardSignature=signature;
+  for(const item of normalized){
+    // Do not re-open a dialog for a link already being reviewed.
+    if(item.kind==='document'&&$('#addDialog').open&&mode==='url'&&$('#links').value.split(/\r?\n/).some(x=>x.trim()===item.url))continue;
+    if(item.kind==='podcast'&&$('#podcastDialog').open&&$('#podcastUrl').value.trim()===item.url)continue;
+    if(!clipboardPending.some(x=>x.kind===item.kind&&x.url===item.url)&&clipboardPending.length<100)clipboardPending.push(item);
+  }
+  processClipboardPending();
+}
+async function watchClipboard(){
+  if(clipboardWatchRunning)return;
+  clipboardWatchRunning=true;
+  try{
+    if(!token||state.settings.clipboardMonitor!==true){clipboardCursor=null;clipboardPending=[];clipboardSignature='';return}
+    const previous=clipboardCursor,epoch=clipboardEpoch;
+    const result=await api('/api/clipboard-watch',{cursor:previous});
+    if(epoch!==clipboardEpoch||state.settings.clipboardMonitor!==true){clipboardCursor=null;clipboardPending=[];clipboardSignature='';return}
+    if(!result.supported){clipboardCursor=null;return}
+    clipboardCursor=result.cursor;
+    if(previous!==null&&result.cursor!==null&&result.cursor!==previous)acceptClipboardEntries(result.entries);
+    processClipboardPending();
+  }catch{/* Clipboard access is optional; do not show permission prompts. */}
+  finally{clipboardWatchRunning=false;setTimeout(watchClipboard,clipboardCursor===null?500:50)}
+}
+$$('dialog').forEach(dialog=>dialog.addEventListener('close',()=>setTimeout(processClipboardPending,0)));
 
 // Podcast selection stays separate from the normal document form. Previewing
 // only lists publisher-offered items; add sends the server's opaque ticket.
@@ -459,12 +530,12 @@ $('#editForm').onsubmit=async e=>{e.preventDefault();if(!editingJob||editingBusy
   catch(e){$('#editError').textContent=localizedMessage(e.message);await refresh()}
   finally{editingBusy=false;$('#editSubmit').disabled=false;$('#editDialog').querySelectorAll('[data-close]').forEach(b=>b.disabled=false)}
 };
-function showSettings(){$('#settingFolder').value=state.settings.folder;$('#workers').value=state.settings.workers;$('#rate').value=state.settings.rate;$('#retries').value=state.settings.retries;$('#officeNote').textContent=t(state.office?'officeYes':'officeNo');$('#settingsError').textContent='';$('#settingsDialog').showModal()}
+function showSettings(){$('#clipboardMonitor').checked=state.settings.clipboardMonitor===true;$('#settingFolder').value=state.settings.folder;$('#workers').value=state.settings.workers;$('#rate').value=state.settings.rate;$('#retries').value=state.settings.retries;$('#officeNote').textContent=t(state.office?'officeYes':'officeNo');$('#settingsError').textContent='';$('#settingsDialog').showModal()}
 async function action(act,value){if(!selected.size&&!['pauseAll','resumeAll'].includes(act))return toast(t('noSelection'));if(act==='remove'&&!confirm(t('removeConfirm')))return;try{await api('/api/action',{action:act,ids:[...selected],value});await refresh()}catch(e){toast(e.message)}}
 ['add','emptyAdd','menuAdd'].forEach(id=>$('#'+id).onclick=()=>showAdd());['import','menuImport'].forEach(id=>$('#'+id).onclick=()=>showAdd('local'));$('#settings').onclick=showSettings;$('#paste').onclick=manualClipboard;$('#loadList').onclick=()=>$('#listFile').click();$('#listFile').onchange=async e=>{const f=e.target.files[0],generation=addGeneration,revision=++addLinkRevision;e.target.value='';if(f){const value=await f.text();if(generation===addGeneration&&revision===addLinkRevision&&$('#addDialog').open){$('#links').value=value;showClipboardNote('');officialPreview()}}};$('#addDialog').addEventListener('close',()=>{if(!$('#addDialog').open){addGeneration++;addLinkRevision++}});$('#links').addEventListener('input',()=>{addLinkRevision++;showClipboardNote('')});
 $$('[data-close]').forEach(b=>b.onclick=()=>$('#'+b.dataset.close).close());$$('[data-action]').forEach(b=>b.onclick=()=>action(b.dataset.action,b.dataset.value));$('#pauseAll').onclick=()=>action('pauseAll');$('#resumeAll').onclick=()=>action('resumeAll');$('#category').onclick=()=>{if(!selected.size)return toast(t('noSelection'));const value=prompt(t('setCat'));if(value!==null)action('category',value)};
 $('#addForm').onsubmit=async e=>{e.preventDefault();addLinkRevision++;if(!$('#authorized').checked)return;let formats=$$('input[name=fmt]:checked').map(el=>el.value);if(!formats.length){$('#addError').textContent=t('chooseFormat');return}const common={formats,category:$('#jobCategory').value,folder:$('#jobFolder').value,authorized:$('#authorized').checked,official:mode==='url'&&$('#useOfficial').checked,paused:$('#addPaused').checked};$('#submitAdd').disabled=true;$('#addError').textContent='';let count=0,duplicates=0;try{if(mode==='url'){const r=await api('/api/add',{...common,urls:$('#links').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)});count=r.ids.length;duplicates=r.duplicates;$('#links').value=''}else{const files=[...$('#importFile').files];if(!files.length)throw Error(t('selectImport'));for(const f of files){const q=new URLSearchParams({category:common.category,folder:common.folder,authorized:String(common.authorized),paused:String(common.paused)});formats.forEach(fmt=>q.append('format',fmt));const r=await api('/api/import?'+q,f,{'X-Filename':encodeURIComponent(f.name),'Content-Type':'application/octet-stream'});count+=r.ids.length}$('#importFile').value=''}if(count>0){state.settings.folder=common.folder;await refreshAfterMutation()}$('#addDialog').close();filter={kind:'status',value:'all'};queuePage=0;toast(`${t('addedResult')}: ${count}${duplicates?' · '+duplicates+' '+t('duplicates'):''}`);await refresh();render()}catch(e){if(count>0)state.settings.folder=common.folder;$('#addError').textContent=(count?`${count} ${t('addedResult')}. `:'')+localizedMessage(e.message);await refresh()}finally{$('#submitAdd').disabled=false}};
-$('#settingsForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/settings',{folder:$('#settingFolder').value,workers:Number($('#workers').value),rate:Number($('#rate').value),retries:Number($('#retries').value)});$('#settingsDialog').close();toast(t('savedSettings'));await refresh()}catch(e){$('#settingsError').textContent=e.message}};
+$('#settingsForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/settings',{folder:$('#settingFolder').value,workers:Number($('#workers').value),rate:Number($('#rate').value),retries:Number($('#retries').value),clipboardMonitor:$('#clipboardMonitor').checked}).then(settings=>{if(state.settings.clipboardMonitor!==settings.clipboardMonitor){clipboardEpoch++;clipboardCursor=null;clipboardPending=[];clipboardSignature=''}state.settings=settings});$('#settingsDialog').close();toast(t('savedSettings'));await refresh()}catch(e){$('#settingsError').textContent=e.message}};
 $$('[data-pick]').forEach(b=>b.onclick=async()=>{try{const r=await api('/api/pick-folder',{});if(r.folder){const field=$('#'+b.dataset.pick);field.value=r.folder;field.dispatchEvent(new Event('input',{bubbles:true}))}}catch(e){toast(e.message)}});$('#lang').onclick=async()=>{try{await api('/api/settings',{language:lang==='ar'?'en':'ar'});await refresh()}catch(e){toast(e.message)}};$('#theme').onclick=async()=>{try{await api('/api/settings',{theme:state.settings.theme==='dark'?'light':'dark'});await refresh()}catch(e){toast(e.message)}};
 for(const id of ['menuDemo','emptyDemo'])$('#'+id).onclick=async()=>{try{await api('/api/demo',{});filter={kind:'status',value:'all'};await refresh();toast(t('addedResult'));render()}catch(e){toast(e.message)}};
 $('#menuExport').onclick=()=>{const blob=new Blob([JSON.stringify(state.jobs,null,2)],{type:'application/json'}),link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='Free-Scribd-Downloader-Queue.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),500)};
@@ -478,4 +549,4 @@ $('#rows').onkeydown=e=>{const tr=e.target.closest('tr[data-id]');if(!tr||e.targ
 $('#selectAll').onchange=e=>{visible().forEach(j=>e.target.checked?selected.add(j.id):selected.delete(j.id));render()};$('#search').oninput=()=>{queuePage=0;render()};$('#sort').onchange=()=>{queuePage=0;render()};$('#queuePrev').onclick=()=>{queuePage=Math.max(0,queuePage-1);render()};$('#queueNext').onclick=()=>{queuePage++;render()};
 $('.detail-tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;renderDetails()}};
 $('#detailBody').onclick=async e=>{const editing=e.target.closest('[data-edit-job]');if(editing){showEdit(editing.dataset.editJob);return}const b=e.target.closest('[data-open]');if(!b)return;const j=state.jobs.find(j=>selected.has(j.id));if(!j)return;try{if(b.dataset.open.startsWith('confirm-')){if(confirm(t('confirmPrompt'))){await api('/api/action',{action:'confirmOfficial',ids:[j.id],value:Number(b.dataset.open.slice(8))});await refresh()}return}if(['source','official','record','feed'].includes(b.dataset.open)||b.dataset.open.startsWith('candidate-')){const raw=b.dataset.open==='source'?j.source:b.dataset.open==='official'?j.official.url:b.dataset.open==='record'?j.official.recordUrl:b.dataset.open==='feed'?j.podcast.feed:j.candidates[Number(b.dataset.open.slice(10))].url;const u=new URL(raw);if(u.protocol==='https:')window.open(u.href,'_blank','noopener,noreferrer')}else await api('/api/open',{id:j.id,...(b.dataset.open==='folder'?{}:{index:Number(b.dataset.open)})})}catch(e){toast(e.message)}};
-window.addEventListener('keydown',e=>{if(contextJobId&&e.key==='Escape')closeJobMenu(true);if(e.ctrlKey&&e.key.toLowerCase()==='n'){e.preventDefault();if(!$('dialog[open]'))showAdd()}});window.addEventListener('resize',()=>{if(tab==='speed')drawChart()});async function poll(){await refresh();setTimeout(poll,state.jobs.length>500?2500:700)}poll();
+window.addEventListener('keydown',e=>{if(contextJobId&&e.key==='Escape')closeJobMenu(true);if(e.ctrlKey&&e.key.toLowerCase()==='n'){e.preventDefault();if(!$('dialog[open]'))showAdd()}});window.addEventListener('resize',()=>{if(tab==='speed')drawChart()});async function poll(){await refresh();setTimeout(poll,state.jobs.length>500?2500:700)}poll();watchClipboard();
