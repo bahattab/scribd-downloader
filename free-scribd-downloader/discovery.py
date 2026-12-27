@@ -81,7 +81,7 @@ def public_metadata(url,check,transport):
         aid=p.first('citation_arxiv_id').removeprefix('arXiv:').strip()
         if re.search(r'captcha|challenge|access denied|just a moment|sign in|log in',title,re.I):return {}
         return {'title':re.sub(r'\s*\|\s*(?:PDF|Scribd).*$','',title,flags=re.I).strip(),
-                'author':p.first('citation_author','dc.creator'),
+                'author':p.first('citation_author','dc.creator'), 'publicationTitle':bool(p.first('citation_title','dc.title')),
                 'identity':('doi',doi.lower()) if DOI.fullmatch(doi) else ('arxiv',aid) if ARXIV.fullmatch(aid) else None}
     except Interrupted:raise
     except (Unavailable,TemporaryFailure,ValueError,UnicodeError):return {}
@@ -178,7 +178,7 @@ def verify_pdf(data,mime,filename,final,record,check):
         raise Unavailable('PDF identity check failed (identifier, title, or author).')
     return pages,hashlib.sha256(data).hexdigest()
 
-def discover(original,check,progress,rate=0,transport=fetch):
+def discover(original,check,progress,rate=0,transport=fetch,confirmation=None):
     ident,slug=scribd_parts(original);metadata=public_metadata(original,check,transport);hint=slug_identity(slug)
     explicit=metadata.get('identity')
     if explicit and hint and explicit!=hint:
@@ -186,6 +186,11 @@ def discover(original,check,progress,rate=0,transport=fetch):
     identity=explicit or hint
     basis='public_document_metadata' if explicit else 'identifier_from_link'
     candidates=[]
+    if confirmation:
+        chosen=(confirmation['kind'],confirmation['identifier'])
+        if explicit and explicit!=chosen or hint and hint!=chosen:
+            raise DiscoveryUnavailable('Confirmed identifier disagrees with original metadata or link. No files saved.')
+        identity=chosen;basis='user_confirmed_publication'
     if not identity:
         title=metadata.get('title') or re.sub(r'[-_]+',' ',slug).strip()
         if len(title)<8 or len(title)>350:raise DiscoveryUnavailable('Insufficient document identity for automatic search. No files saved.')
@@ -198,6 +203,9 @@ def discover(original,check,progress,rate=0,transport=fetch):
             identity=('doi',exact[0]['identifier'].lower());basis='public_title_author'
         else:
             msg='Search completed; document identity not confirmed. No files saved.' if not outages else 'Search incomplete or identity not confirmed. No files saved.'
+            for c in candidates:
+                c['canConfirm']=bool(c.get('exactTitle') and DOI.fullmatch(c.get('identifier','')))
+                c['kind']='doi'
             raise DiscoveryUnavailable(msg,candidates)
     kind,value=identity
     check()
@@ -207,8 +215,16 @@ def discover(original,check,progress,rate=0,transport=fetch):
     # If the original had publication-level citation title/author, cross-check it.
     if metadata.get('author') and norm(metadata['author'])!=norm(record['author']):
         raise DiscoveryUnavailable('Original metadata author disagrees with the official record. No files saved.',candidates)
-    if metadata.get('title') and metadata.get('author') and norm(metadata['title'])!=norm(record['title']):
+    if metadata.get('title') and (metadata.get('publicationTitle') or metadata.get('author')) and norm(metadata['title'])!=norm(record['title']):
         raise DiscoveryUnavailable('Original metadata title disagrees with the official record. No files saved.',candidates)
+    if confirmation and norm(confirmation['title'])!=norm(record['title']):
+        raise DiscoveryUnavailable('Confirmed record title changed. No files saved.')
+    if basis=='identifier_from_link':
+        if metadata.get('publicationTitle') and metadata.get('author') and norm(metadata['title'])==norm(record['title']):
+            basis='public_title_author'
+        else:
+            suggestion=dict(record,url=record['recordUrl'],kind=kind,canConfirm=True,exactTitle=False)
+            raise DiscoveryUnavailable('Identifier from the link is unconfirmed. Review the official record before downloading.',[suggestion])
     data,mime,filename,final=transport(record['url'],check,progress,rate)
     pages,sha=verify_pdf(data,mime,filename,final,record,check)
     spec=dict(record,id=ident,scribdUrl=original,originalPages=None,pages=pages,sha256=sha,url=final,

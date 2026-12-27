@@ -47,9 +47,9 @@ def request_for(url):
 def catalog():
     return [source_for(s['scribdUrl']) for s in SOURCES.values()]
 
-def acquire_official(original, check, progress, rate=0, transport=fetch):
+def acquire_official(original, check, progress, rate=0, transport=fetch, confirmation=None):
     try:spec = source_for(original)
-    except ValueError:return discover(original,check,progress,rate,transport)
+    except ValueError:return discover(original,check,progress,rate,transport,confirmation)
     payload,mime,filename,final = transport(spec['url'],check,progress,rate)
     check()
     if (final != spec['url'] or mime != 'application/pdf' or

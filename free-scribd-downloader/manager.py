@@ -98,12 +98,19 @@ class TransferManager:
                     j['speed']=0;self.log(j,action.title()+' requested');count+=1
                 elif action in ('resume','retry') and st in ({'Paused'} if action=='resume' else TERMINAL-{'Completed'}|{'Paused'}):
                     j.update(status='Queued',progress=0,bytes=0,total=0,speed=0,attempt=0,retryAt=0,message='',finished=None);self.log(j,'Queued for restart');count+=1
+                elif action=='confirmOfficial' and st=='Unavailable' and j['sourceType']=='official' and not j['outputs']:
+                    if type(value) is not int or not 0<=value<len(j.get('candidates',[])):raise ValueError('Select a discovery result.')
+                    candidate=j['candidates'][value]
+                    if not candidate.get('canConfirm'):raise ValueError('This candidate cannot be confirmed for download.')
+                    j['confirmation']={k:candidate[k] for k in ('kind','identifier','title')}
+                    j.update(status='Queued',progress=0,bytes=0,total=0,speed=0,attempt=0,retryAt=0,message='',finished=None)
+                    self.log(j,'User confirmed publication identity; official PDF will be independently checked');count+=1
                 elif action=='priority':
                     j['priority']=max(-10,min(10,j['priority']+int(value)));count+=1
                 elif action=='category':j['category']=str(value)[:45].strip() or 'Uncategorized';count+=1
                 elif action=='remove' and id not in self.running:
                     self.jobs.remove(j);(self.uploads/id).unlink(missing_ok=True);self.log(None,'Removed '+j['title']+' from queue (saved files kept)');count+=1
-            if action not in ('pause','cancel','resume','retry','priority','category','remove'):raise ValueError('Unknown action.')
+            if action not in ('pause','cancel','resume','retry','priority','category','remove','confirmOfficial'):raise ValueError('Unknown action.')
             self.save();return count
     def loop(self):
         while not self.closed:
@@ -126,7 +133,7 @@ class TransferManager:
             if j['sourceType']=='local':
                 data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
             elif j['sourceType']=='official':
-                data,kind,title,spec=acquire_official(j['source'],check,progress,self.settings['rate'])
+                data,kind,title,spec=acquire_official(j['source'],check,progress,self.settings['rate'],confirmation=j.get('confirmation'))
                 if j['outputs'] and j.get('official',{}).get('sha256') != spec['sha256']:
                     raise Unavailable('Official PDF changed since earlier outputs; remove and re-add to avoid mixing editions.')
                 update(official=spec,identityVerified=True,candidates=[])
