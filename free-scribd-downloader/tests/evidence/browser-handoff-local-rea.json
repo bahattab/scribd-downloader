@@ -1,0 +1,575 @@
+{
+  "evidence_id": "ev_55060abdcaf38081873fe0f143d96277ac4932f95f9fff2e3a62d9d52305da29",
+  "subject": {
+    "name": "fsd-0611-handoff-live.har",
+    "digest": {
+      "sha256": "7076d55e2e01009dc16fab47cfe4747649bae8f6a0873db87124e32f26a03a25"
+    },
+    "local_path": "/tmp/fsd-0611-handoff-live.har",
+    "format": "file",
+    "architecture": null
+  },
+  "provider": {
+    "id": "har-schema/lossless-json",
+    "name": "REA HAR capture adapter",
+    "version": "har-schema@2.0.0;jsonc-parser@3.3.1;lossless-json@4.3.1"
+  },
+  "analysis_profile": null,
+  "predicate_type": "rea.analysis",
+  "operation": "inspect_web_network_capture",
+  "parameters": {
+    "capture_path": "/tmp/fsd-0611-handoff-live.har",
+    "format": "har",
+    "record_ordinals": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "sensitive_value_count": 0
+  },
+  "raw_result": null,
+  "normalized_result": {
+    "decoder": {
+      "id": "har-schema/lossless-json",
+      "name": "REA HAR capture adapter",
+      "version": "har-schema@2.0.0;jsonc-parser@3.3.1;lossless-json@4.3.1"
+    },
+    "container": {
+      "reported": {
+        "log": {
+          "version": "1.2",
+          "creator": {
+            "name": "Free Scribd Downloader QA",
+            "version": "0.6.11"
+          },
+          "entries": null
+        }
+      },
+      "numeric_literals": [],
+      "redactions": [],
+      "records_pointer": "/log/entries"
+    },
+    "total_records": 4,
+    "records": [
+      {
+        "ordinal": 0,
+        "location": {
+          "kind": "json-pointer",
+          "pointer": "/log/entries/0"
+        },
+        "reported": {
+          "startedDateTime": "2026-12-27T19:34:29.662736Z",
+          "time": 5890.736557001219,
+          "request": {
+            "method": "GET",
+            "url": "https://www.everand.com/podcast-show/414113474/Science-Vs",
+            "httpVersion": "",
+            "headers": [],
+            "cookies": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": -1
+          },
+          "response": {
+            "status": 200,
+            "statusText": "",
+            "httpVersion": "",
+            "headers": [],
+            "cookies": [],
+            "content": {
+              "size": 1106761,
+              "mimeType": "text/html"
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": 1106761
+          },
+          "cache": {},
+          "timings": {
+            "blocked": -1,
+            "dns": -1,
+            "connect": -1,
+            "ssl": -1,
+            "send": -1,
+            "wait": -1,
+            "receive": -1
+          }
+        },
+        "binary_fields": [],
+        "numeric_literals": [
+          {
+            "pointer": "/time",
+            "producer_type": "json-number",
+            "literal": "5890.736557001219"
+          },
+          {
+            "pointer": "/request/headersSize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/request/bodySize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/response/status",
+            "producer_type": "json-number",
+            "literal": "200"
+          },
+          {
+            "pointer": "/response/content/size",
+            "producer_type": "json-number",
+            "literal": "1106761"
+          },
+          {
+            "pointer": "/response/headersSize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/response/bodySize",
+            "producer_type": "json-number",
+            "literal": "1106761"
+          },
+          {
+            "pointer": "/timings/blocked",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/dns",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/connect",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/ssl",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/send",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/wait",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/receive",
+            "producer_type": "json-number",
+            "literal": "-1"
+          }
+        ],
+        "redactions": [],
+        "limitations": [
+          "HAR text is producer-decoded Unicode. Original body bytes remain unknown unless content explicitly uses valid base64; declared sizes are preserved independently of retained bytes. mitmproxy 12.2.3 SaveHar may report null optional postData.text; that null is retained and omitted only from the upstream validation copy."
+        ]
+      },
+      {
+        "ordinal": 1,
+        "location": {
+          "kind": "json-pointer",
+          "pointer": "/log/entries/1"
+        },
+        "reported": {
+          "startedDateTime": "2026-12-27T19:34:35.593854Z",
+          "time": 3402.361712000129,
+          "request": {
+            "method": "GET",
+            "url": "https://itunes.apple.com/search",
+            "httpVersion": "",
+            "headers": [],
+            "cookies": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": -1
+          },
+          "response": {
+            "status": 200,
+            "statusText": "",
+            "httpVersion": "",
+            "headers": [],
+            "cookies": [],
+            "content": {
+              "size": 80147,
+              "mimeType": "text/javascript"
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": 80147
+          },
+          "cache": {},
+          "timings": {
+            "blocked": -1,
+            "dns": -1,
+            "connect": -1,
+            "ssl": -1,
+            "send": -1,
+            "wait": -1,
+            "receive": -1
+          }
+        },
+        "binary_fields": [],
+        "numeric_literals": [
+          {
+            "pointer": "/time",
+            "producer_type": "json-number",
+            "literal": "3402.361712000129"
+          },
+          {
+            "pointer": "/request/headersSize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/request/bodySize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/response/status",
+            "producer_type": "json-number",
+            "literal": "200"
+          },
+          {
+            "pointer": "/response/content/size",
+            "producer_type": "json-number",
+            "literal": "80147"
+          },
+          {
+            "pointer": "/response/headersSize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/response/bodySize",
+            "producer_type": "json-number",
+            "literal": "80147"
+          },
+          {
+            "pointer": "/timings/blocked",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/dns",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/connect",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/ssl",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/send",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/wait",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/receive",
+            "producer_type": "json-number",
+            "literal": "-1"
+          }
+        ],
+        "redactions": [],
+        "limitations": [
+          "HAR text is producer-decoded Unicode. Original body bytes remain unknown unless content explicitly uses valid base64; declared sizes are preserved independently of retained bytes. mitmproxy 12.2.3 SaveHar may report null optional postData.text; that null is retained and omitted only from the upstream validation copy."
+        ]
+      },
+      {
+        "ordinal": 2,
+        "location": {
+          "kind": "json-pointer",
+          "pointer": "/log/entries/2"
+        },
+        "reported": {
+          "startedDateTime": "2026-12-27T19:34:38.997672Z",
+          "time": 3943.206577001547,
+          "request": {
+            "method": "GET",
+            "url": "https://feeds.megaphone.fm/sciencevs",
+            "httpVersion": "",
+            "headers": [],
+            "cookies": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": -1
+          },
+          "response": {
+            "status": 200,
+            "statusText": "",
+            "httpVersion": "",
+            "headers": [],
+            "cookies": [],
+            "content": {
+              "size": 2007638,
+              "mimeType": "application/xml"
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": 2007638
+          },
+          "cache": {},
+          "timings": {
+            "blocked": -1,
+            "dns": -1,
+            "connect": -1,
+            "ssl": -1,
+            "send": -1,
+            "wait": -1,
+            "receive": -1
+          }
+        },
+        "binary_fields": [],
+        "numeric_literals": [
+          {
+            "pointer": "/time",
+            "producer_type": "json-number",
+            "literal": "3943.206577001547"
+          },
+          {
+            "pointer": "/request/headersSize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/request/bodySize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/response/status",
+            "producer_type": "json-number",
+            "literal": "200"
+          },
+          {
+            "pointer": "/response/content/size",
+            "producer_type": "json-number",
+            "literal": "2007638"
+          },
+          {
+            "pointer": "/response/headersSize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/response/bodySize",
+            "producer_type": "json-number",
+            "literal": "2007638"
+          },
+          {
+            "pointer": "/timings/blocked",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/dns",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/connect",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/ssl",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/send",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/wait",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/receive",
+            "producer_type": "json-number",
+            "literal": "-1"
+          }
+        ],
+        "redactions": [],
+        "limitations": [
+          "HAR text is producer-decoded Unicode. Original body bytes remain unknown unless content explicitly uses valid base64; declared sizes are preserved independently of retained bytes. mitmproxy 12.2.3 SaveHar may report null optional postData.text; that null is retained and omitted only from the upstream validation copy."
+        ]
+      },
+      {
+        "ordinal": 3,
+        "location": {
+          "kind": "json-pointer",
+          "pointer": "/log/entries/3"
+        },
+        "reported": {
+          "startedDateTime": "2026-12-27T19:34:43.266017Z",
+          "time": 13078.73583199762,
+          "request": {
+            "method": "GET",
+            "url": "https://dcs-cached.megaphone.fm/GLT4894450566.mp3",
+            "httpVersion": "",
+            "headers": [],
+            "cookies": [],
+            "queryString": [],
+            "headersSize": -1,
+            "bodySize": -1
+          },
+          "response": {
+            "status": 200,
+            "statusText": "",
+            "httpVersion": "",
+            "headers": [],
+            "cookies": [],
+            "content": {
+              "size": 5024103,
+              "mimeType": "audio/mpeg"
+            },
+            "redirectURL": "",
+            "headersSize": -1,
+            "bodySize": 5024103
+          },
+          "cache": {},
+          "timings": {
+            "blocked": -1,
+            "dns": -1,
+            "connect": -1,
+            "ssl": -1,
+            "send": -1,
+            "wait": -1,
+            "receive": -1
+          }
+        },
+        "binary_fields": [],
+        "numeric_literals": [
+          {
+            "pointer": "/time",
+            "producer_type": "json-number",
+            "literal": "13078.73583199762"
+          },
+          {
+            "pointer": "/request/headersSize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/request/bodySize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/response/status",
+            "producer_type": "json-number",
+            "literal": "200"
+          },
+          {
+            "pointer": "/response/content/size",
+            "producer_type": "json-number",
+            "literal": "5024103"
+          },
+          {
+            "pointer": "/response/headersSize",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/response/bodySize",
+            "producer_type": "json-number",
+            "literal": "5024103"
+          },
+          {
+            "pointer": "/timings/blocked",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/dns",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/connect",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/ssl",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/send",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/wait",
+            "producer_type": "json-number",
+            "literal": "-1"
+          },
+          {
+            "pointer": "/timings/receive",
+            "producer_type": "json-number",
+            "literal": "-1"
+          }
+        ],
+        "redactions": [],
+        "limitations": [
+          "HAR text is producer-decoded Unicode. Original body bytes remain unknown unless content explicitly uses valid base64; declared sizes are preserved independently of retained bytes. mitmproxy 12.2.3 SaveHar may report null optional postData.text; that null is retained and omitted only from the upstream validation copy."
+        ]
+      }
+    ],
+    "artifact": {
+      "path": "/tmp/fsd-0611-handoff-live.har",
+      "sha256": "7076d55e2e01009dc16fab47cfe4747649bae8f6a0873db87124e32f26a03a25",
+      "bytes": 4009
+    },
+    "runtime_attribution": "unknown",
+    "limitations": [
+      "This is retained producer evidence, without live browser transaction IDs, scenario provenance, execution attribution or deployment authenticity. Recorded URLs are never fetched.",
+      "Every record is decoded before selection; no partial success is returned on malformed input or a resource limit.",
+      "Known authentication headers/cookies and explicitly marked literal values are excluded. Unknown extension names do not establish sensitivity.",
+      "A 32 MiB input, 96 MiB reply and 64-level nesting budget bound complete evidence. HAR/SAZ/qlog use a 192 MiB Node old-generation heap; mitmproxy decoding uses a 768 MiB Linux address-space limit. Each owned command has a 30-second deadline with independent cleanup."
+    ],
+    "format": "har"
+  },
+  "confidence": "observed",
+  "authority": "historical-reference",
+  "environment": null,
+  "limitations": [
+    "This is retained producer evidence, without live browser transaction IDs, scenario provenance, execution attribution or deployment authenticity. Recorded URLs are never fetched.",
+    "Every record is decoded before selection; no partial success is returned on malformed input or a resource limit.",
+    "Known authentication headers/cookies and explicitly marked literal values are excluded. Unknown extension names do not establish sensitivity.",
+    "A 32 MiB input, 96 MiB reply and 64-level nesting budget bound complete evidence. HAR/SAZ/qlog use a 192 MiB Node old-generation heap; mitmproxy decoding uses a 768 MiB Linux address-space limit. Each owned command has a 30-second deadline with independent cleanup."
+  ],
+  "relationship_coverage": null,
+  "locations": [
+    {
+      "kind": "artifact-path",
+      "path": "/tmp/fsd-0611-handoff-live.har"
+    }
+  ],
+  "evidence_links": []
+}

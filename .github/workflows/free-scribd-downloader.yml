@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: fsd-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-latest
@@ -226,7 +226,7 @@ jobs:
           notes+="\n0.6.8: Search for podcast shows and individual episodes by name without entering any URL. Public catalogue results when accessible and public directory fallback are explicitly distinguished. Verify selected publisher RSS title/publisher and exact episode title/date, confirm candidate identity and queue eligible public MP3s individually or in bulk. Live name search, actual MP3 validation, and installed GUI name-only search tests required. Everand membership is not implied for independent public directory candidates. See podcast-name-live.json, podcast-name-rea.json and browser-smoke.json.\n"
           notes+="\n0.6.9: ordinary anonymous browser with real-time visible result wait, public all-language search, direct catalogue-only or separate directory modes, preserve a full catalogue page (usually 40 results), next/previous and page jump up to 1,000, optional visible-browser mode, no unattended crawling or access bypass. Catalogue listings are not proof of downloadable audio. The direct live result is **"+("verified across all sampled queries and pages" if direct["directVerified"] and direct["paginationVerified"] else "partially verified or unavailable in the Windows runner; see each actual diagnostic") +"**. Installed direct-only UI observed "+str(direct_ui["resultCount"])+" listings. See podcast-catalogue-live.json and everand-catalogue-v069-observation.json. Independent public directory/verified publisher RSS remains available.\n"
           notes+="\n0.6.10: recognize the observed HTTP-200 Client Challenge interstitial and stop without bypass; accept the ordinary all-language first-page canonical URL when page=1 is omitted; preserve strict requested page/filter checks, and include bounded diagnostics. The independent public browser may show results even when the hosted Windows runner receives a challenge. The official public RSS and directory search still work in separate tests. This is not a workaround for restricted access.\n"
-          notes+="\n0.6.11: adds an opt-in ordinary-browser companion for public catalogue cards, using Chrome/Edge activeTab and one-use loopback pairing. In a real signed-out Chrome tab, the same extractor observed 40 cards and next-page availability. Installed extension transfer is tested using recorded public metadata in a browser fixture; the toolbar activation is emulated in the test, not represented as a live-site transfer. The user must install the bundled extension once, open the public page, and click Send with the pairing code for each page. No challenge bypass. RSS availability and identity require separate confirmation. Windows engine is a desktop GUI-subsystem binary with no console attachment; installed engine lifecycle and clean exit verified. See everand-browser-handoff-observation.json, browser-handoff-smoke.json, windowless-lifecycle.json and installed-self-test.json.\n"
+          notes+="\n0.6.11: adds an opt-in ordinary-browser companion for public catalogue cards, using Chrome/Edge activeTab and one-use loopback pairing. In a real signed-out Chrome tab, the same extractor observed 40 cards and next-page availability. Installed extension transfer is tested using recorded public metadata in a browser fixture; the toolbar activation is emulated in the test, not represented as a live-site transfer. The user must install the bundled extension once, open the public page, and click Send with the pairing code for each page. No challenge bypass. RSS availability and identity require separate confirmation. Windows engine is a desktop GUI-subsystem binary with no console attachment; installed engine lifecycle and clean exit verified. See everand-browser-handoff-observation.json, browser-handoff-smoke.json, browser-handoff-local-live.json, browser-handoff-local-rea.json, windowless-lifecycle.json and installed-self-test.json. The separate external HTTPS test matched Science Vs to the official publisher RSS, queued 356 eligible episodes paused, downloaded one actual MP3 and verified its properties and digest; REA inspected four redacted successful HTTP observations.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
@@ -252,6 +252,8 @@ jobs:
           test ! -f qa/rea-app.json || cp qa/rea-app.json release/
           test ! -f qa/rea-installer.json || cp qa/rea-installer.json release/
           test ! -f qa/browser-handoff-live.json || cp qa/browser-handoff-live.json release/
+          cp free-scribd-downloader/tests/evidence/browser-handoff-local-live.json release/
+          cp free-scribd-downloader/tests/evidence/browser-handoff-local-rea.json release/
           cp qa/windowless-lifecycle.json release/
           cp qa/browser-handoff-smoke.json release/
           cp free-scribd-downloader/tests/evidence/everand-browser-handoff-observation.json release/

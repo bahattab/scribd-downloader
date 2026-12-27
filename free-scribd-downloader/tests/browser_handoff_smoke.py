@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 from urllib.request import build_opener, ProxyHandler, Request
+from urllib.parse import urlsplit, parse_qs
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -105,7 +106,9 @@ def run(args, root, report):
                     code=app.locator('#podcastHandoffCode').input_value()
                     assert Path(app.locator('#podcastHandoffFolder').input_value()).resolve()==extension.resolve()
                     public_url=app.locator('#podcastHandoffOpen').get_attribute('href')
-                    assert public_url==obs['pageUrl']
+                    expected_url=urlsplit(obs['pageUrl']);paired_url=urlsplit(public_url)
+                    assert (paired_url.scheme,paired_url.netloc,paired_url.path)==(expected_url.scheme,expected_url.netloc,expected_url.path)
+                    assert parse_qs(paired_url.query)==parse_qs(expected_url.query)
                     first={'pageUrl':public_url,'code':code,'token':code.rsplit(':',1)[1]}
                     initial_content=fixture(obs['cards'],obs['paginationText'],obs['hasNextPage'])
                     context.route(public_url,lambda route:route.fulfill(status=200,content_type='text/html; charset=utf-8',body=initial_content),times=1)

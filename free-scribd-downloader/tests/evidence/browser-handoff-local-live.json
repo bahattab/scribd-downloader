@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "mode": "recorded live browser metadata replay; current real publisher RSS and public MP3",
+  "transport": "Actual external HTTPS via the host-provided test-only HTTP proxy; production URL validators, RSS resolver, audio checks, queue; no proxy code packaged.",
+  "checks": {
+    "observed_cards_imported": true,
+    "identity_confirmation_required": true,
+    "bulk_queued_paused": true,
+    "real_public_mp3": true
+  },
+  "title": "Science Vs",
+  "publisher": "Spotify Studios",
+  "feed": "https://feeds.megaphone.fm/sciencevs",
+  "eligible": 356,
+  "source": "https://www.everand.com/podcast-show/414113474/Science-Vs",
+  "discoveryMethod": "everand-public-metadata+apple-directory+rss",
+  "queued": 356,
+  "downloaded": [
+    {
+      "title": "Sneak Peek",
+      "date": "Tue, 28 Jun 2016 16:55:00 -0000",
+      "feed": "https://feeds.megaphone.fm/sciencevs",
+      "bytes": 5024103,
+      "duration_seconds": 207.1,
+      "sha256": "df28796d1a8e964d3c591e9989d9fc93b316e0218d4e9be21369379027754693",
+      "verified": true
+    }
+  ],
+  "observedDate": "2026-12-27"
+}

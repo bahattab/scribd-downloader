@@ -1,6 +1,7 @@
 # 0.6.11 verification scope
 
 - Actual public signed-out Chrome search, 40 visible listings for Science Vs, using the same read-only extractor; see tests/evidence/everand-browser-handoff-observation.json. This is a live observation, not proof of worldwide coverage/free downloads.
+- Local backend: 105 Python tests and five JS tests succeeded. The separately recorded real publisher RSS matched Science Vs, 356 eligible episodes queued, one 5,024,103-byte MP3 independently verified (207.1 seconds). Test used the environment HTTPS proxy only, not shipped; REA 6.7.0 inspected four redacted HTTP observations.
 - Backend integration and extension fixture replay, strict pairing and public-card schema; exact live DOM evidence and local transport fixture are distinct.
 - Windows EXE GUI subsystem=2 and no attached console verified at frozen and installed self-tests (release requires positive reports); normal engine startup, duplicate lock and graceful shutdown checked separately.
 - Current release workflow is the authoritative source of build/test results. No claim of passing a test until the corresponding report succeeds.
