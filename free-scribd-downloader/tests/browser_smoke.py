@@ -1,12 +1,12 @@
-"""Exercise the real browser UI and packaged engine, without external downloads.
+"""Exercise the real browser UI, packaged engine and official discovery.
 
 Examples:
     python tests/browser_smoke.py --screenshots qa/browser
     python tests/browser_smoke.py --exe dist/FreeScribdDownloader.exe --screenshots qa/browser
 
 Requires playwright and 'python -m playwright install chromium'.
-Only locally generated/owned fixtures are converted; fake external URL jobs
-are added paused and cancelled without ever acquiring them.
+Local fixtures and a reviewed public arXiv publication are converted; fake
+external URL jobs are added paused and cancelled without ever acquiring them.
 """
 from __future__ import annotations
 
@@ -348,6 +348,45 @@ def run_test(args, scratch, out, report):
                     page.locator("[data-action=remove]").first.click()
                     await_jobs(lambda js: len(js)==5, "remove paused official QA job")
                     record("Explicit official edition preview, provenance and queue metadata verified")
+                    page.locator("#add").click()
+                    page.locator("#links").fill("https://www.scribd.com/document/807251946/1706-03762v1")
+                    for fmt in ("pdf","docx","txt"):
+                        page.locator(f"input[name=fmt][value={fmt}]").check()
+                    page.locator("#useOfficial").check()
+                    expect(page.locator("#officialPreview")).to_be_visible()
+                    page.locator("#authorized").check()
+                    page.locator("#addPaused").check()
+                    page.locator("#submitAdd").click()
+                    await_jobs(lambda js: len(js)==6 and any(j.get("official",{}).get("matchScope")=="pending" for j in js), "dynamic official discovery enqueued")
+                    pending=next(j for j in jobs() if j.get("official",{}).get("matchScope")=="pending")
+                    assert pending["status"]=="Paused" and not pending["identityVerified"] and not pending["official"]["url"]
+                    page.locator(f"#rows tr[data-id='{pending['id']}']").click()
+                    page.locator("[data-tab=general]").click()
+                    expect(page.locator("[data-open=official]")).to_have_count(0)
+                    page.screenshot(path=str(out / "06-auto-discovery-pending.png"))
+                    page.locator("[data-action=resume]").first.click()
+                    wait_until(lambda: find_job(pending['id'])["status"] in {"Unavailable","Completed"}, "actual discovery result",timeout=75)
+                    found=find_job(pending['id'])
+                    if found["status"]=="Unavailable":
+                        assert not found["outputs"] and not found["identityVerified"]
+                        match=[i for i,c in enumerate(found["candidates"]) if c.get("identifier")=="1706.03762v1" and c.get("title")=="Attention Is All You Need" and c.get("canConfirm")]
+                        assert len(match)==1, found
+                        expect(page.locator(f"[data-open=confirm-{match[0]}]")).to_be_visible()
+                        expect(page.locator("#detailBody")).to_contain_text("Attention Is All You Need")
+                        page.screenshot(path=str(out / "07-discovery-confirmation.png"))
+                        page.locator(f"[data-open=confirm-{match[0]}]").click()
+                        wait_until(lambda: find_job(pending['id'])["status"]=="Completed", "confirmed official PDF",timeout=100)
+                    found=find_job(pending['id'])
+                    assert found["identityVerified"] and found["official"]["identifier"]=="1706.03762v1"
+                    assert not found["official"]["exactScribdFile"] and found["official"]["identityBasis"]!="identifier_from_link"
+                    assert set(o["format"] for o in found["outputs"])=={"pdf","docx","txt"}
+                    for output in found["outputs"]:
+                        assert Path(output["path"]).is_file() and Path(output["path"]).stat().st_size>0
+                    expect(page.locator("[data-open=official]")).to_be_visible()
+                    page.screenshot(path=str(out / "08-discovery-verified.png"))
+                    page.locator("[data-action=remove]").first.click()
+                    await_jobs(lambda js: len(js)==5, "remove completed search job")
+                    record("Installed UI discovers an uncatalogued arXiv record, requires confirmation when uncorroborated, and saves the verified PDF")
                     assert errors == [], f"Browser errors: {errors}"
                     record("No JavaScript or browser console errors before shutdown")
                     shutting_down[0] = True

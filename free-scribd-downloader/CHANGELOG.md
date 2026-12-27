@@ -1,3 +1,10 @@
+# 0.6.5
+
+- Discover non-catalogued Scribd works via public publication metadata, exact-version arXiv and PLOS official records, title lookup (Crossref and Library of Congress), and DOI open-access lookup (Europe PMC).
+- Treat editable URL slugs and title-only results as unconfirmed suggestions; require explicit confirmation when original public citation metadata cannot corroborate identity.
+- Verify identifiers, title, author, source URL, and PDF SHA-256 before conversion; expose provenance, and reject conflicting metadata or changed bytes when resuming outputs.
+- Retain reviewed 0.6.4 editions and fail closed for unknown/unavailable records.
+
 # 0.6.4
 
 - Opt-in curated alternative official publisher editions for two identified public-domain works, not the original Scribd uploads.

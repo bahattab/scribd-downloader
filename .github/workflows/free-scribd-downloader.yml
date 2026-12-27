@@ -48,6 +48,8 @@ jobs:
         run: python tests/scribd_browser_probe.py --report qa/scribd-browser-probe.json --har qa/scribd-browser-probe.har
       - name: Verify real official-edition queue single and bulk (required)
         run: python tests/official_mode_smoke.py --report qa/official-mode-smoke.json
+      - name: Real automatic official discovery single, bulk, and rejection tests (required)
+        run: python tests/discovery_live.py --report qa/discovery-live.json --har qa/discovery-live.har
       - name: Build portable and installer EXE
         run: python build_release.py
       - name: Inspect compiled Windows artifact using REA
@@ -63,6 +65,11 @@ jobs:
           $capture = (Resolve-Path qa/scribd-browser-probe.har).Path
           & npx --yes rea-agents@6.7.0 inspect-web-network-capture $capture har --format json | Out-File -Encoding utf8 qa/scribd-browser-rea.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Inspect dynamic discovery network observations with REA
+        continue-on-error: true
+        run: |
+          $capture = (Resolve-Path qa/discovery-live.har).Path
+          & npx --yes rea-agents@6.7.0 inspect-web-network-capture $capture har --format json | Out-File -Encoding utf8 qa/discovery-rea.json
       - name: Verify installer, installation, installed GUI and uninstall
         run: |
           $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
@@ -132,14 +139,18 @@ jobs:
           assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
           official=json.loads(Path("qa/official-mode-smoke.json").read_text())
           assert official["ok"] is True and official["single"]["count"]==1 and official["bulk"]["count"]==2
+          dynamic=json.loads(Path("qa/discovery-live.json").read_text())
+          assert dynamic["ok"] is True and all(dynamic[k]["ok"] is True for k in ("single","bulk","negative"))
           scribd=probe["scribd_public_domain"]
           notes="# Free Scribd Downloader Windows release\n\nNative Windows x64 setup and portable ZIP. No Python installation needed. Unsigned installer; SHA-256 files provided. Source tests, frozen self-test, independent real HTTPS single and bulk downloads with each PDF/DOCX/TXT result verified, installed GUI and uninstall were required to pass.\n\n"
           notes+="Scribd public-domain probe: **"+scribd["status"]+"**. This app only downloads explicitly offered public files; no login/paywall bypass. Import permitted local documents if a Scribd page does not offer a downloadable file.\n"
-          notes+="\nNew: opt-in verified official publisher edition for two curated public-domain Scribd IDs. Actual single and bulk queue tests required, with PDF SHA-256 and DOCX/TXT text verification. Same legal work, different publisher edition; not the Scribd-uploaded file. Unknown IDs and changed PDF bytes are rejected.\n"
+          notes+="\nNew: dynamic public official-edition search, not limited to curated IDs. Real single and bulk downloads of uncatalogued arXiv and PLOS publications, verified PDF identifier/title/author and DOCX/TXT. User confirmation is required when the source identity cannot be corroborated; negative tests prevent saving summary or editable-URL mismatches. Title search suggestions are not verified matches. Exact Scribd-uploaded bytes remain unverified. Catalog coverage is limited.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
           cp qa/official-mode-smoke.json release/
+          cp qa/discovery-live.json release/
+          test ! -f qa/discovery-rea.json || cp qa/discovery-rea.json release/
           cp qa/windows-install.json release/
           test ! -f qa/scribd-browser-probe.json || cp qa/scribd-browser-probe.json release/
           test ! -f qa/scribd-browser-rea.json || cp qa/scribd-browser-rea.json release/
