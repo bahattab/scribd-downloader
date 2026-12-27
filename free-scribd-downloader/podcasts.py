@@ -7,12 +7,23 @@ import hashlib, io, re, unicodedata
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 from documents import checked_url, fetch, Unavailable, TemporaryFailure
+from everand_discovery import discover, MetadataUnavailable
 MAX_AUDIO_BYTES=150*1024*1024
 MAX_FEED_BYTES=20*1024*1024
 TED_FEED='https://feeds.acast.com/public/shows/ttd'
 TED_SHOW='TED Talks Daily'
 TED_SUNDAY='Sunday Pick: How to care for the people who take care of us (w/ Ai-jen Poo)'
 ITUNES='{http://www.itunes.com/dtds/podcast-1.0.dtd}'
+# Deliberately conservative metadata-only screen; titles and categories cannot
+# certify that a recording contains no music. User authorization is required.
+MUSIC_TITLE=re.compile(r"\b(?:music|musical|songs?|orchestra|concerts?|symphon(?:y|ies)|opera|jazz|instrumental|remix|dj set|live set|karaoke|playlist|guitar|piano|soundtrack|album|beats)\b",re.I)
+
+def music_category(node):
+    categories=list(node.findall('category'))
+    for category in node.findall(ITUNES+'category'):
+        categories.extend(category.iter(ITUNES+'category'))
+    return any(norm(c.attrib.get('text') or c.text or '').split(' ')[:1]==['music'] for c in categories)
+
 
 def norm(v):
     return ' '.join(re.findall(r'\w+',unicodedata.normalize('NFKC',v).casefold()))
@@ -43,8 +54,11 @@ def parse_rss(data):
     title=(channel.findtext('title') or '').strip()[:250]
     publisher=(channel.findtext(ITUNES+'author') or channel.findtext('managingEditor') or '').strip()[:250]
     if not title:raise Unavailable('RSS has no podcast title.')
+    if music_category(channel):raise Unavailable('Public RSS identifies this show as music; spoken-word podcasts only.')
     seen=set();episodes=[]
-    for item in channel.findall('item')[:10000]:
+    items=channel.findall('item')
+    if len(items)>10000:raise Unavailable('RSS exceeds the 10,000-item safety limit; no partial archive is presented as complete.')
+    for item in items:
         name=(item.findtext('title') or '').strip()[:500]
         guid=(item.findtext('guid') or '').strip()[:500]
         if not name:continue
@@ -58,14 +72,33 @@ def parse_rss(data):
             identity=guid or url
             if identity in seen or url in seen:break
             seen.update((identity,url))
-            episodes.append({'title':name,'guid':identity,'url':url,'length':size,'date':(item.findtext('pubDate') or '').strip()[:100]})
+            episodes.append({'title':name,'guid':identity,'url':url,'length':size,
+                            'date':(item.findtext('pubDate') or '').strip()[:100],
+                            'bulkEligible':not (music_category(item) or MUSIC_TITLE.search(name))})
             break
     return title,publisher,episodes
 
-def list_feed(value,transport=fetch):
-    source,feed,single,known=resolve_feed(value)
+def read_feed(feed,transport=fetch):
     data,mime,_,final=transport(feed,lambda:None,lambda *a:None,max_size=MAX_FEED_BYTES,accept='application/rss+xml,application/xml,text/xml',url_validator=public_podcast_url)
+    final=public_podcast_url(final)
     title,publisher,episodes=parse_rss(data)
+    if not episodes:raise Unavailable('No publicly declared MP3 enclosures are available in this feed.')
+    return {'feed':final,'title':title,'publisher':publisher,'episodes':episodes}
+
+def list_feed(value,transport=fetch):
+    url=checked_url(value)
+    if urlsplit(url).hostname in {'everand.com','www.everand.com'}:
+        try:
+            return discover(url,transport,public_podcast_url,read_feed)
+        except MetadataUnavailable:
+            # Prior independent TED mapping is retained only when the public
+            # Everand catalogue did not provide usable metadata. Never trust
+            # arbitrary descriptive slugs or fall back after identity conflict.
+            source,feed,single,known=resolve_feed(url)
+    else:
+        source,feed,single,known=resolve_feed(url)
+    result=read_feed(feed,transport)
+    title,publisher,episodes,final=(result[k] for k in ('title','publisher','episodes','feed'))
     if known and (norm(title)!=norm(TED_SHOW) or norm(publisher) not in {'ted','ted talks','ted talks daily'}):
         raise Unavailable('Publisher feed identity does not match TED Talks Daily.')
     if single:
@@ -80,7 +113,9 @@ def list_feed(value,transport=fetch):
             raise Unavailable('The requested May 12, 2024 Sunday Pick is not identifiable in this public RSS feed. No substitute will be downloaded.')
     if not episodes:raise Unavailable('No publicly declared MP3 enclosures are available in this feed.')
     return {'source':source,'feed':final,'title':title,'publisher':publisher,'episodes':episodes,
-            'mappingNote':'Everand episode ID not independently verified; exact public title/date required.' if single else ''}
+            'mappingNote':'Everand episode ID not independently verified; exact public title/date required.' if single else
+                          ('Previously corroborated TED publisher feed; public Everand catalogue metadata was unavailable.' if known else ''),
+            'discoveryMethod':'verified-ted-fallback' if known else 'direct-rss'}
 
 def acquire_episode(spec,check,progress,rate=0,transport=fetch):
     from tinytag import TinyTag

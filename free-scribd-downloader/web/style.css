@@ -31,3 +31,6 @@
 .image-actions { flex:0 0 auto; display:flex; align-items:center; gap:4px; }
 .image-actions button { min-width:29px; padding-inline:7px; }
 @media(max-width:550px){.media-dialog .dialog-content{padding:12px}.media-dialog .dialog-head,.media-dialog .dialog-foot{padding:12px}.episode-list{max-height:205px}.media-dialog .folder-input button{white-space:normal}.image-actions{gap:2px}.image-actions button{padding-inline:4px;min-width:24px}}
+
+/* Keep large full-feed queues navigable without rendering 20,000 table rows. */
+.queue-pager{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.queue-pager button{font-size:11px;border:1px solid var(--line);padding:5px 7px}.queue-pager span{white-space:nowrap}.media-dialog .dialog-foot{flex-wrap:wrap}
