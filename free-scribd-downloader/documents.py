@@ -24,6 +24,20 @@ AUTH_LABEL = re.compile(r'\b(?:sign[ -]?in|log[ -]?in|subscribe|subscription|mem
 def scribd_host(host):
     return bool(host and SCRIBD_HOST.fullmatch(host))
 
+def slideshare_host(host):
+    return host in {'slideshare.net','www.slideshare.net'}
+
+def normalize_input_url(value):
+    # Accept user-facing embed links only as a reference to the regular page.
+    # Never access the embed/reader endpoints.
+    raw=str(value).strip();p=urlsplit(raw)
+    if scribd_host(p.hostname) and p.path.startswith('/embeds/'):
+        m=re.fullmatch(r'/embeds/([0-9]+)(?:/content)?/?',p.path)
+        if not m or p.scheme!='https' or p.username or p.password or p.port not in (None,443):
+            raise ValueError('Use a Scribd document or regular embed reference.')
+        return checked_url('https://www.scribd.com/document/'+m[1])
+    return checked_url(raw)
+
 def html_type(mime, data):
     return mime in {'text/html','application/xhtml+xml'} or bool(re.match(rb'\s*(?:<!doctype\s+html|<html(?:\s|>))',data[:512],re.I))
 
@@ -51,6 +65,8 @@ def checked_url(value):
     else: raise ValueError('Literal network addresses are not accepted.')
     if scribd_host(p.hostname) and (BLOCKED_ROUTE.search(unquote(p.path)) or not (SCRIBD_PAGE.fullmatch(p.path) or PUBLIC_DOWNLOAD.fullmatch(p.path) or explicit_file(p.path))):
         raise ValueError('Use a Scribd document page or a permitted direct file URL.')
+    if slideshare_host(p.hostname) and (BLOCKED_ROUTE.search(unquote(p.path)) or not re.fullmatch(r'/(?:slideshow/[^/]+/[0-9]+|[^/]+/[^/]+)/?',p.path)):
+        raise ValueError('Use a public SlideShare slideshow or legacy presentation page.')
     return p._replace(fragment='').geturl()
 
 def name_for_url(url):
@@ -64,9 +80,9 @@ class PinnedHTTPS(http.client.HTTPSConnection):
         try: self.sock=self._context.wrap_socket(conn,server_hostname=self.host)
         except BaseException: conn.close(); raise
 
-def fetch(url, check, progress, rate=0):
+def fetch(url, check, progress, rate=0, *, max_size=MAX_SIZE, accept=None, url_validator=checked_url):
     for _ in range(5):
-        check();url=checked_url(url);p=urlsplit(url)
+        check();url=url_validator(url);p=urlsplit(url)
         # Resolve once and pin the selected public address; never follow private redirects.
         try: infos=socket.getaddrinfo(p.hostname,443,type=socket.SOCK_STREAM)
         except OSError as e: raise TemporaryFailure('Could not resolve the source host.') from e
@@ -75,12 +91,12 @@ def fetch(url, check, progress, rate=0):
         address=next((ip for ip in addresses if ':' not in ip),addresses[0]); conn=PinnedHTTPS(p.hostname,address)
         try:
             path=quote(p.path or '/',safe="/%:@!$&'()*+,;=-._~")+('?' + quote(p.query,safe="%=&?/:+!$'()*;,.-_~") if p.query else '')
-            conn.request('GET',path,headers={'User-Agent':'Free-Scribd-Downloader/0.6.5','Accept':'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html,application/json,application/atom+xml','Accept-Encoding':'identity','Connection':'close'})
+            conn.request('GET',path,headers={'User-Agent':'Free-Scribd-Downloader/0.6.6','Accept':accept or 'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html,application/json,application/atom+xml','Accept-Encoding':'identity','Connection':'close'})
             res=conn.getresponse()
             if res.status in (301,302,303,307,308):
                 loc=res.getheader('Location');
                 if not loc: raise Unavailable('Redirect without a destination.')
-                try:url=checked_url(urljoin(url,loc))
+                try:url=url_validator(urljoin(url,loc))
                 except ValueError as exc:raise Unavailable('Source redirected to a restricted or non-document destination. Open the official source.') from exc
                 continue
             if res.status in (401,403,404,451): raise Unavailable(f'Source unavailable or access restricted (HTTP {res.status}).')
@@ -89,7 +105,7 @@ def fetch(url, check, progress, rate=0):
             if res.getheader('Content-Encoding','identity').lower()!='identity': raise Unavailable('Unexpected response encoding.')
             mime=res.getheader('Content-Type','').split(';')[0].lower(); total=int(res.getheader('Content-Length') or 0)
             is_markup=mime in {'text/html','application/xhtml+xml'}
-            limit=5*1024*1024 if is_markup else MAX_SIZE
+            limit=min(5*1024*1024,max_size) if is_markup else max_size
             if total>limit: raise Unavailable('File exceeds size limit.')
             body=bytearray();start=time.monotonic();last=start
             while True:
@@ -201,17 +217,24 @@ def acquire(url,check,progress,rate=0,transport=fetch):
     title=safe_name(filename or name_for_url(final))
     if html_type(mime,data):
         p=urlsplit(final)
-        if not scribd_host(p.hostname):raise Unavailable('Not a direct document link. Open the official source to download or import a permitted file.')
+        if not (scribd_host(p.hostname) or slideshare_host(p.hostname)):raise Unavailable('Not a direct document link. Open the official source to download or import a permitted file.')
+        platform='SlideShare' if slideshare_host(p.hostname) else 'Scribd'
         parser=PublicLinks();parser.feed(data.decode('utf-8','replace'));parser.close()
         if not parser.links:
-            if parser.controls:raise Unavailable('Scribd shows a download control, but no direct anonymous file link. Open the source to use its official download option.')
-            raise Unavailable('Scribd did not offer a public anonymous download link. Open the source or import a permitted file.')
+            if parser.controls:raise Unavailable(platform+' shows a download control, but no direct anonymous file link. Open the source to use its official download option.')
+            raise Unavailable(platform+' did not offer a public anonymous download link. Open the source or import a permitted file.')
         transient=None
         for link in parser.links[:5]:
             check()
             try:
                 resolved=checked_url(urljoin(final,link))
                 if resolved==final:continue
+                # SlideShare's internal download and slide-rendering URLs are not
+                # public publisher files. Require an explicitly linked external file,
+                # not a platform CDN or preview URL.
+                if platform=='SlideShare':
+                    host=urlsplit(resolved).hostname
+                    if not host or 'slideshare' in host or 'scribd' in host or 'sscdn' in host or not explicit_file(urlsplit(resolved).path):continue
                 doc,mt,fn,_=transport(resolved,check,progress,rate)
                 if html_type(mt,doc):continue # login/paywall/HTML is never a file
                 kind=identify(doc,mt,fn or link)
@@ -219,7 +242,7 @@ def acquire(url,check,progress,rate=0,transport=fetch):
             except TemporaryFailure as exc:transient=exc
             except (Unavailable,ValueError):continue
         if transient is not None:raise transient
-        raise Unavailable('Scribd offered a link, but it did not return a public downloadable file. Open the source or import a permitted file.')
+        raise Unavailable(platform+' offered a link, but it did not return a public downloadable file. Open the source or import a permitted file.')
     return data,identify(data,mime,filename or final),title
 
 def extract_text(data,kind,check):
@@ -283,8 +306,8 @@ def convert(data,kind,target,check):
         output=io.BytesIO();doc.save(output);return output.getvalue()
     raise ValueError('Unknown format.')
 
-def save_unique(folder,title,extension,data,check):
-    if len(data)>MAX_SIZE:raise Unavailable('Converted file exceeds 50 MB.')
+def save_unique(folder,title,extension,data,check,max_size=MAX_SIZE):
+    if len(data)>max_size:raise Unavailable('Converted file exceeds the size limit.')
     path=Path(folder).expanduser().resolve(strict=True)
     if not path.is_dir():raise ValueError('Destination must be an existing folder.')
     for i in range(10000):

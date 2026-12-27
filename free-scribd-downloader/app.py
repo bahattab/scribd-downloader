@@ -1,10 +1,12 @@
 """Local application server and desktop-window launcher."""
-import argparse, json, secrets, threading, sys, os, subprocess, webbrowser, signal, mimetypes, time
+import argparse, base64, json, secrets, threading, sys, os, subprocess, webbrowser, signal, mimetypes, time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,unquote,parse_qs,quote
 from manager import TransferManager,fixture_pdf,MAX_SIZE
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.5'
+from documents import safe_name
+from image_import import images_to_pdf, MAX_IMAGE_COUNT, MAX_IMAGE_INPUT_BYTES
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.6'
 
 def make_server(manager, port=0):
     token=secrets.token_urlsafe(32)
@@ -43,10 +45,26 @@ def make_server(manager, port=0):
                 p=urlsplit(self.path).path
                 if p=='/api/import':
                     data=self.body(MAX_SIZE);q=parse_qs(urlsplit(self.path).query);result=manager.add([],q.get('format',[]),q.get('category',[''])[0],q.get('folder',[''])[0],q.get('authorized')==['true'],q.get('paused')==['true'],local=(unquote(self.headers.get('X-Filename','document.pdf')),data))
+                elif p=='/api/import-images':
+                    if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('JSON required.')
+                    v=json.loads(self.body(4*((MAX_IMAGE_INPUT_BYTES+2)//3)+50000))
+                    if v.get('authorized') is not True:raise ValueError('Confirm that you own or have permission to use these images.')
+                    files=v.get('files')
+                    if not isinstance(files,list) or not 1<=len(files)<=MAX_IMAGE_COUNT:raise ValueError('Select 1–50 PNG/JPEG images.')
+                    images=[];total=0
+                    for entry in files:
+                        if not isinstance(entry,dict) or not isinstance(entry.get('name'),str) or not isinstance(entry.get('data'),str):raise ValueError('Invalid image entry.')
+                        payload=base64.b64decode(entry['data'],validate=True);total+=len(payload)
+                        if total>MAX_IMAGE_INPUT_BYTES:raise ValueError('Image inputs exceed 50 MB.')
+                        images.append((entry['name'],payload))
+                    pdf=images_to_pdf(images)
+                    result=manager.add([],['pdf'],'Local images',v.get('folder',''),True,v.get('paused',False),local=(safe_name(v.get('title') or 'Local images')+'.pdf',pdf))
                 else:
                     if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('JSON required.')
                     v=json.loads(self.body(250000));
                     if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False))
+                    elif p=='/api/podcast-preview':result=manager.preview_podcasts(v.get('url'))
+                    elif p=='/api/podcast-add':result=manager.add_podcasts(v.get('ticket'),v.get('indices'),v.get('folder',''),v.get('authorized'),v.get('paused',False))
                     elif p=='/api/demo':result=manager.add([],v.get('formats',['pdf','docx','txt']),'Local samples',v.get('folder',''),True,local=('Local test document.pdf',fixture_pdf()))
                     elif p=='/api/action':result={'count':manager.action(v.get('action'),v.get('ids'),v.get('value'))}
                     elif p=='/api/settings':result=manager.update_settings(v)

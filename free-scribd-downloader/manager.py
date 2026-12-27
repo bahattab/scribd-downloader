@@ -5,6 +5,7 @@ from pathlib import Path
 from documents import *
 from official_sources import request_for, catalog, acquire_official
 from discovery import DiscoveryUnavailable
+from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -19,7 +20,7 @@ def fixture_pdf():
 class TransferManager:
     def __init__(self,home,acquirer=acquire,default_folder=None):
         self.home=Path(home);self.home.mkdir(parents=True,exist_ok=True);self.uploads=self.home/'imports';self.uploads.mkdir(exist_ok=True)
-        self.file=self.home/'queue.json';self.lock=threading.RLock();self.running={};self.closed=False;self.acquirer=acquirer;self.logs=[];self.samples=[]
+        self.file=self.home/'queue.json';self.lock=threading.RLock();self.running={};self.closed=False;self.acquirer=acquirer;self.logs=[];self.samples=[];self.podcast_previews={}
         default=Path(default_folder) if default_folder else Path.home()/'Downloads'/'Free Scribd Downloader'
         self.settings={'folder':str(default),'workers':2,'rate':0,'retries':1,'theme':'light','language':'ar','globalPaused':False};self.jobs=[]
         if self.file.exists():
@@ -45,7 +46,7 @@ class TransferManager:
             sources=[local[0]]; title=safe_name(local[0]);kind=identify(local[1],filename=local[0])
         else:
             if not isinstance(urls,list) or not 1<=len(urls)<=100:raise ValueError('Enter 1–100 URLs per batch.')
-            sources=list(dict.fromkeys(checked_url(x) for x in urls))
+            sources=list(dict.fromkeys(normalize_input_url(x) for x in urls))
         source_type='local' if local else 'official' if official else 'url'
         # Validate the entire batch before modifying the queue.
         specs={url:request_for(url) for url in sources} if official else {}
@@ -61,6 +62,38 @@ class TransferManager:
                 if local:
                     j['kind']=kind;(self.uploads/id).write_bytes(local[1])
                 self.jobs.append(j);created.append(id);self.log(j,'Added to queue')
+            self.save()
+        return {'ids':created,'duplicates':duplicates}
+    def preview_podcasts(self,url):
+        result=list_feed(url);ticket=uuid.uuid4().hex
+        with self.lock:
+            now=time.monotonic()
+            self.podcast_previews={k:v for k,v in self.podcast_previews.items() if v[0]>now}
+            while len(self.podcast_previews)>=3:self.podcast_previews.pop(next(iter(self.podcast_previews)))
+            self.podcast_previews[ticket]=(now+900,result)
+        return {**{k:result[k] for k in ('title','publisher','feed','mappingNote')},'ticket':ticket,'total':len(result['episodes']),
+                'episodes':[{'index':i,**{k:ep[k] for k in ('title','date','length')}} for i,ep in enumerate(result['episodes'])]}
+    def add_podcasts(self,ticket,indices,folder,authorized,paused=False):
+        if authorized is not True:raise ValueError('Confirm that these are authorized public spoken-word podcast downloads.')
+        if not isinstance(ticket,str) or not isinstance(indices,list) or not 1<=len(indices)<=100 or any(type(i) is not int for i in indices):
+            raise ValueError('Select 1–100 podcast episodes.')
+        dest=Path(folder or self.settings['folder']).expanduser().resolve(strict=True)
+        if not dest.is_dir():raise ValueError('Select an existing save directory.')
+        with self.lock:
+            cached=self.podcast_previews.get(ticket)
+            if not cached or cached[0]<=time.monotonic():raise ValueError('RSS preview expired. Refresh it before adding episodes.')
+            result=cached[1];indices=list(dict.fromkeys(indices))
+            if any(i<0 or i>=len(result['episodes']) for i in indices):raise ValueError('Invalid episode selection.')
+            if len(self.jobs)+len(indices)>1000:raise ValueError('Queue history capacity is 1,000; remove old records.')
+            created=[];duplicates=0
+            for i in indices:
+                ep=result['episodes'][i]
+                if any(j['sourceType']=='podcast' and j.get('podcast',{}).get('feed')==result['feed'] and j['podcast'].get('guid')==ep['guid'] and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):
+                    duplicates+=1;continue
+                id=uuid.uuid4().hex
+                spec={**ep,'feed':result['feed'],'publisher':result['publisher'],'show':result['title'],'mappingNote':result['mappingNote']}
+                j={'id':id,'source':result['source'],'sourceType':'podcast','title':safe_name(ep['title']),'formats':['mp3'],'category':'Podcasts','folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':ep['length'],'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[],'formatErrors':{},'logs':[],'retryAt':0,'podcast':spec}
+                self.jobs.append(j);created.append(id);self.log(j,'Added public RSS enclosure to queue')
             self.save()
         return {'ids':created,'duplicates':duplicates}
     def update_settings(self,values):
@@ -132,6 +165,13 @@ class TransferManager:
         try:
             if j['sourceType']=='local':
                 data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
+            elif j['sourceType']=='podcast':
+                data,spec=acquire_episode(j['podcast'],check,progress,self.settings['rate'])
+                kind='mp3';title=safe_name(spec['title'])
+                if j['outputs'] and j['podcast'].get('sha256')!=spec['sha256']:
+                    raise Unavailable('Public podcast audio changed since earlier download.')
+                update(podcast=spec)
+                with self.lock:self.log(j,'Verified public RSS MP3: '+str(spec['duration'])+' seconds');self.save()
             elif j['sourceType']=='official':
                 data,kind,title,spec=acquire_official(j['source'],check,progress,self.settings['rate'],confirmation=j.get('confirmation'))
                 if j['outputs'] and j.get('official',{}).get('sha256') != spec['sha256']:
@@ -144,7 +184,7 @@ class TransferManager:
                 check()
                 if any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']):continue
                 try:
-                    converted=convert(data,kind,fmt,check);path=save_unique(j['folder'],title,fmt,converted,check)
+                    converted=convert(data,kind,fmt,check);path=save_unique(j['folder'],title,fmt,converted,check,max_size=MAX_AUDIO_BYTES if fmt=='mp3' else MAX_SIZE)
                     with self.lock:
                         j['outputs']=[x for x in j['outputs'] if x['format']!=fmt]+[{'format':fmt,'path':path,'bytes':len(converted)}];self.log(j,'Saved '+Path(path).name);self.save()
                 except Interrupted:raise
@@ -171,7 +211,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.5','officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.6','officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             j=next((j for j in self.jobs if j['id']==id),None)
