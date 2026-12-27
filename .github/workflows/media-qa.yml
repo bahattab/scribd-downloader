@@ -1,0 +1,28 @@
+name: Public media preflight (no release)
+on:
+  push:
+    branches: [qa/media-066]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: free-scribd-downloader
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt "mutagen>=1.47,<2"
+      - run: python -m unittest discover -s tests -v
+      - name: Real public podcast single and bulk downloads and image conversion
+        run: python tests/media_live.py --report qa/media-live.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-preflight
+          path: free-scribd-downloader/qa/media-live.json
+          if-no-files-found: error

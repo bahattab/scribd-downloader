@@ -66,6 +66,8 @@ def build_app(work: Path) -> Path:
             "--collect-all", "docx",
             "--copy-metadata", "pypdf",
             "--copy-metadata", "python-docx",
+            "--copy-metadata", "Pillow",
+            "--copy-metadata", "tinytag",
             "--hidden-import", "tkinter.filedialog",
             str(ROOT / "app.py"),
         ],
@@ -95,7 +97,7 @@ def include_documentation(appdir: Path) -> None:
     # Collect the distributable licenses found in the installed dependency
     # metadata. Preserve each relative path to avoid filename collisions.
     licenses = appdir / "third-party-licenses"
-    dependencies = ("pypdf", "python-docx", "lxml", "typing_extensions", "pyinstaller")
+    dependencies = ("pypdf", "python-docx", "lxml", "typing_extensions", "pyinstaller", "Pillow", "tinytag")
     versions = {"python": platform.python_version()}
     # CPython distributions place their license at the installation root
     # (Windows) or in the standard library (many Unix distributions).

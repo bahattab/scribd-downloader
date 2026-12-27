@@ -1,3 +1,11 @@
+# 0.6.6
+
+- Public RSS MP3 episode preview, selection, single/bulk queue, source and hash verification.
+- TED Talks Daily Everand show and exact public episode title/date mapping; general public RSS URLs.
+- SlideShare public presentation reference support and Scribd embed-to-document normalization; no preview harvesting.
+- Local authorized PNG/JPEG to ordered image-only PDF.
+- Bilingual media dialogs, MP3 filter, source details, guarded media API and new live QA release gate.
+
 # 0.6.5
 
 - Discover non-catalogued Scribd works via public publication metadata, exact-version arXiv and PLOS official records, title lookup (Crossref and Library of Congress), and DOI open-access lookup (Europe PMC).

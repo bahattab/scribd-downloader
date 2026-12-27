@@ -1,4 +1,4 @@
-# Free Scribd Downloader • 0.6.5
+# Free Scribd Downloader • 0.6.6
 
 **برنامج مستقلّ لإدارة تنزيل المستندات**، تطوير للإصدار 0.5.0 من مشروع [Free Scribd Downloader](https://github.com/bahattab/scribd-downloader). يستبدل واجهة تنزيل الدفعة الواحدة بلوحة إدارة تنزيلات دائمة، مستوحاة وظيفيًّا من qBittorrent، من دون الاعتماد عليه أو نسخ تصميمه حرفيًّا.
 
@@ -32,6 +32,16 @@
 
 لا يوجد في الإصدار الحاليّ بحث شامل داخل فهرس Scribd؛ البحث في جدول مهامّك محلّيّ. لا يُدّعى أنّ كلّ مستند Scribd يمكن تنزيله بلا حساب. لا توجد آليّة تورنت، أو رفع للملفّات، أو مشاركة P2P.
 
+## تنزيل البودكاست واستيراد الصور وعروض SlideShare (0.6.6)
+
+- **بودكاست:** من زرّ «البودكاست»، ألصِق رابط RSS الرسميّ للناشر أو رابط TED Talks Daily المدعوم من Everand، ثم اختر حلقةً أو دفعةً تصل إلى 100 حلقة كلاميّة عامّة، وأكِّد الإذن بالتنزيل. تُحفَظ ملفات MP3 الفعليّة المُعلَنة في RSS بعد التحقُّق من نوعها ومُدّتها وبصمة SHA-256. الحدّ 150 MB للحلقة. يعرض التطبيق الناشر، ومصدر الموجز، ورابط الملفّ، والمُدّة. لا يستعمل مشغّل Everand أو واجهات خاصّة، ولا يُنزّل البودكاست الموسيقيّ على أساس أنّه كلام. أرشيف RSS قد لا يشمل كلّ الحلقات التاريخيّة.
+- **روابط Everand:** مثال [البرنامج](https://www.everand.com/podcast-show/414106971/TED-Talks-Daily) مرتبط بموجز [Acast الرسميّ](https://feeds.acast.com/public/shows/ttd) الذي يُعلن عنه [موقع البرنامج](https://shows.acast.com/ttd). رابط [الحلقة](https://www.everand.com/listen/podcast/731670963) أو صيغة /podcast/ يُقابل عنوان Sunday Pick وتاريخ 12 مايو 2024؛ المعرّف الرقميّ في Everand غير متحقَّق منه استقلاليًّا، لذا يجب تطابق العنوان والتاريخ في RSS نفسه. إذا غاب التطابق، لا تُحفَظ نسخة بديلة. الروابط غير المعروفة تتطلّب تقديم RSS الرسميّ؛ لا يدّعي البرنامج حلّ جميع روابط Everand تلقائيًّا.
+- **SlideShare:** يقبل روابط /slideshow/ و/المؤلّف/العرض، ويفحص رابط ملفّ عامّ وصريح نصَّتْ عليه الصفحة إذا وُجد. لا يجمع صور معاينات الشرائح أو يستخدم نقاط تنزيل داخليّة. [سياسة التنزيل الرسميّة](https://support.scribd.com/hc/en-us/articles/360055178051-Downloading-Slideshare-content). إذا لم يُعلن الناشر ملفًّا مجانيًّا، تظهر حالة «غير متاح»؛ يمكنك استيراد العرض المرخَّص.
+- **Scribd:** صيغة /embeds/المعرّف/content تُحوَّل إلى رابط /document/المعرّف العاديّ قبل الاتّصال. لا يتّصل المحرّك بمسار المعاينة.
+- **الصور إلى PDF:** اختر 1–50 صورة PNG/JPEG تملكها أو لديك إذن باستخدامها، ورتّبها في القائمة. الناتج PDF محلّيّ، صفحة لكلّ صورة، حدّ 50 MB إجماليًّا للصور و40 مليون بكسل إجماليًّا. لا يجمع صورًا من معاينات الكتب المحميّة، ولا يحتوي الناتج على OCR؛ لا يدعم إخراج DOCX/TXT من هذه الصور.
+
+المراجع الوظيفيّة (لم تُنسخ منها شيفرة تجاوز القيود): [Phoenix124](https://github.com/Phoenix124/scribd-downloader)، [the mrsami](https://github.com/themrsami/scribd-downloader)، [vaginessa](https://github.com/vaginessa/Scribd-Downloader)، [evmer](https://github.com/evmer/scribd-downloader)، [mrtztg](https://github.com/mrtztg/scribd_dl)، [bisnuray](https://github.com/bisnuray/ScribdDownloader)، [tobiasBora](https://github.com/tobiasBora/Scribd-downloader)، [young-piu](https://github.com/young-piu/scribd-pdf-downloader)، [luigi8bits](https://github.com/luigi8bits/scribd-dl).
+
 ## البحث التلقائيّ عن الطبعات الرسميّة البديلة (0.6.5)
 
 فعّل «البحث تلقائيًّا عن طبعات رسميّة مجانيّة» عند إضافة رابط أو دفعة روابط Scribd. لم تعد القائمة محصورة في معرّفين. يحاول المحرّك قراءة بيانات النشر العامّة للصفحة، والبحث حسب DOI أو معرّف إصدار arXiv أو العنوان في فهارس النشر والمكتبة.
@@ -57,7 +67,7 @@ python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 node --check web/app.js
 python app.py --self-test self-test.json
-python -m pip install playwright
+python -m pip install playwright "mutagen>=1.47,<2"
 python -m playwright install chromium
 python tests/browser_smoke.py --screenshots qa
 ```

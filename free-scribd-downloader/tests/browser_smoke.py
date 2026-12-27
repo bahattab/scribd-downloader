@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from email.utils import parsedate_to_datetime
 import re
 import socket
 import subprocess
@@ -26,6 +27,8 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
+from PIL import Image
+from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -140,9 +143,20 @@ def run_test(args, scratch, out, report):
                     if not shutting_down[0]:
                         errors.append(str(message))
 
+
+                # The historical episode can legitimately disappear from a publisher's
+                # rolling RSS catalog. Only that exact, asserted HTTP 400 is expected.
+                historic_preview = [False]
+                def record_console(message):
+                    if message.type != "error":
+                        return
+                    if (historic_preview[0] and "400" in message.text and
+                            message.location.get("url", "").endswith("/api/podcast-preview")):
+                        return
+                    record_error(message.text)
+
                 page.on("pageerror", record_error)
-                page.on("console", lambda message: record_error(message.text)
-                        if message.type == "error" else None)
+                page.on("console", record_console)
                 page.on("dialog", lambda dialog: dialog.accept())
                 try:
                     page.goto(url, wait_until="domcontentloaded")
@@ -387,6 +401,151 @@ def run_test(args, scratch, out, report):
                     page.locator("[data-action=remove]").first.click()
                     await_jobs(lambda js: len(js)==5, "remove completed search job")
                     record("Installed UI discovers an uncatalogued arXiv record, requires confirmation when uncorroborated, and saves the verified PDF")
+
+                    # Verify the real file-picker, page ordering, API and generated PDF
+                    # using two synthetic, user-owned images; no remote page extraction.
+                    old_jpg = scratch / "QA-first-chosen.jpg"
+                    new_png = scratch / "QA-second-chosen.png"
+                    with Image.new("RGB", (35, 60), "blue") as image:
+                        image.save(old_jpg, "JPEG")
+                    with Image.new("RGBA", (52, 30), (255, 0, 0, 255)) as image:
+                        image.save(new_png, "PNG")
+                    page.locator("#images").click()
+                    expect(page.locator("#imageDialog")).to_be_visible()
+                    page.locator("#imageFiles").set_input_files([str(old_jpg), str(new_png)])
+                    expect(page.locator("#imageList .image-row")).to_have_count(2)
+                    expect(page.locator("#imageList .image-row").first).to_contain_text(old_jpg.name)
+                    page.locator("#imageList .image-row").first.locator(".image-actions button").nth(1).click()
+                    expect(page.locator("#imageList .image-row").first).to_contain_text(new_png.name)
+                    page.locator("#imageTitle").fill("Original ordered image QA")
+                    page.locator("#imageAuthorized").check()
+                    page.locator("#imagePaused").uncheck()
+                    page.screenshot(path=str(out / "09-local-images.png"))
+                    page.locator("#imageSubmit").click()
+                    expect(page.locator("#imageDialog")).not_to_be_visible()
+                    current = await_jobs(lambda js: len(js) == 6 and
+                                         any(j["category"] == "Local images" and j["status"] == "Completed" for j in js),
+                                         "actual local snapshot PDF import")
+                    image_job = next(j for j in current if j["category"] == "Local images")
+                    assert image_job["sourceType"] == "local" and image_job["formats"] == ["pdf"], image_job
+                    image_pdf = verify_outputs(image_job, {"pdf"}, "")["pdf"]
+                    reader = PdfReader(str(image_pdf))
+                    assert len(reader.pages) == 2
+                    assert all(not pdf_page.extract_text() and len(pdf_page.images) == 1 for pdf_page in reader.pages)
+                    first_image, second_image = [pdf_page.images[0].image for pdf_page in reader.pages]
+                    assert first_image.size == (52, 30) and second_image.size == (35, 60)
+                    r, g, b = first_image.convert("RGB").getpixel((5, 5))
+                    assert r > 240 and g < 20 and b < 20
+                    r, g, b = second_image.convert("RGB").getpixel((5, 5))
+                    assert r < 20 and g < 20 and b > 240
+                    report["local_images"] = {"verified": True, "pages": 2, "order": [new_png.name, old_jpg.name],
+                                              "dimensions": [list(first_image.size), list(second_image.size)],
+                                              "no_extractable_text": True}
+                    page.locator(f"#rows tr[data-id='{image_job['id']}']").click()
+                    page.locator("[data-tab=files]").click()
+                    expect(page.locator("#detailBody .file-row")).to_have_count(1)
+                    page.locator("[data-action=remove]").first.click()
+                    await_jobs(lambda js: len(js) == 5, "remove completed image QA job")
+                    record("Installed UI imports two local images, respects reordered pages, and saves an image-only PDF")
+
+                    # Real RSS preview via the installed engine. Queue only a paused
+                    # episode, and do not redownload any MP3; media_live separately
+                    # verifies actual public spoken-word audio acquisition.
+                    historical_url = ("https://www.everand.com/podcast/731670963/"
+                                      "Sunday-Pick-How-to-care-for-the-people-who-take-care-of-us-w-Ai-jen-Poo")
+                    show_url = "https://www.everand.com/podcast-show/414106971/TED-Talks-Daily"
+                    historical_title = "Sunday Pick: How to care for the people who take care of us (w/ Ai-jen Poo)"
+                    def pod_norm(value):
+                        return " ".join(re.findall(r"\w+", value.casefold()))
+
+                    page.locator("#podcast").click()
+                    expect(page.locator("#podcastDialog")).to_be_visible()
+                    page.locator("#podcastUrl").fill(historical_url)
+                    historic_preview[0] = True
+                    with page.expect_response(lambda r: r.url == url + "/api/podcast-preview" and
+                                              r.request.method == "POST", timeout=90_000) as resp:
+                        page.locator("#podcastPreviewBtn").click()
+                    preview_response = resp.value
+                    historical = preview_response.status == 200
+                    preview_data = preview_response.json()
+                    if not historical:
+                        # Do not silently substitute a newer episode for the historic
+                        # request. Only the exact fail-closed "not identifiable" case
+                        # is accepted; the fallback is a separate show-preview check.
+                        assert preview_response.status == 400 and "not identifiable" in preview_data.get("error", ""), preview_data
+                        expect(page.locator("#podcastResults")).not_to_be_visible()
+                        expect(page.locator("#podcastSubmit")).to_be_disabled()
+                        expect(page.locator("#podcastError")).not_to_have_text("")
+                        report["historical_podcast_preview"] = {
+                            "available": False, "reason": preview_data["error"], "substitute_downloaded": False}
+                        record("Historical RSS episode unavailable; installed UI refuses to substitute")
+                        page.locator("#podcastUrl").fill(show_url)
+                        with page.expect_response(lambda r: r.url == url + "/api/podcast-preview" and
+                                                  r.request.method == "POST", timeout=90_000) as resp:
+                            page.locator("#podcastPreviewBtn").click()
+                        assert resp.value.status == 200, resp.value.json()
+                        preview_data = resp.value.json()
+                    historic_preview[0] = False
+                    assert pod_norm(preview_data["title"]) == "ted talks daily"
+                    assert pod_norm(preview_data["publisher"]) in {"ted", "ted talks", "ted talks daily"}
+                    assert preview_data["feed"].startswith("https://")
+                    assert preview_data["total"] == len(preview_data["episodes"]) > 0
+                    if historical:
+                        assert preview_data["total"] == 1, preview_data
+                        chosen = preview_data["episodes"][0]
+                        assert pod_norm(chosen["title"]) == pod_norm(historical_title), chosen
+                        assert parsedate_to_datetime(chosen["date"]).date().isoformat() == "2024-05-12"
+                        report["historical_podcast_preview"] = {"available": True, "title": chosen["title"],
+                                                                "date": chosen["date"], "substitute_downloaded": False}
+                    else:
+                        # Current spoken-word show item; paused purely to test queue.
+                        spoken = re.compile(r"\b(?:how|why|what|which|can|should|science|health|research|earth|climate|work|life|world|brain|technology|future|learn|people)\b", re.I)
+                        music = re.compile(r"\b(?:music|song|singer|singing|orchestra|concert|playlist|album|musical|musician|opera|soundtrack|jazz|symphony|choir|guitar|violin|piano)\b", re.I)
+                        chosen = next(ep for ep in preview_data["episodes"]
+                                      if spoken.search(ep["title"]) and not music.search(ep["title"]))
+                    expect(page.locator("#podcastResults")).to_be_visible()
+                    expect(page.locator("#podFeedTitle")).to_have_text(preview_data["title"])
+                    expect(page.locator("#podFeedLink")).to_have_attribute("href", preview_data["feed"])
+                    if preview_data["total"] > 25:
+                        expect(page.locator("#podEpisodeList [data-episode]")).to_have_count(25)
+                        page.locator("#podNext").click()
+                        expect(page.locator("#podPageLabel")).to_contain_text("2 /")
+                        page.locator("#podPrev").click()
+                    page.locator("#podFilter").fill(chosen["title"])
+                    page.locator(f"#podEpisodeList [data-episode='{chosen['index']}']").check()
+                    expect(page.locator("#podSelected")).to_contain_text("1 / 100")
+                    page.locator("#podcastAuthorized").check()
+                    page.locator("#podcastPaused").check()
+                    page.screenshot(path=str(out / "10-podcast-preview.png"))
+                    page.locator("#podcastSubmit").click()
+                    expect(page.locator("#podcastDialog")).not_to_be_visible()
+                    current = await_jobs(lambda js: len(js) == 6 and any(j["sourceType"] == "podcast" for j in js),
+                                         "actual paused podcast queue item")
+                    podcast = next(j for j in current if j["sourceType"] == "podcast")
+                    assert podcast["status"] == "Paused" and podcast["attempt"] == 0 and not podcast["outputs"]
+                    assert podcast["formats"] == ["mp3"]
+                    spec = podcast["podcast"]
+                    assert spec["title"] == chosen["title"] and spec["date"] == chosen["date"]
+                    assert spec["feed"] == preview_data["feed"] and spec["publisher"] == preview_data["publisher"]
+                    assert spec["url"].startswith("https://")
+                    page.locator("#formatNav [data-key=mp3]").click()
+                    expect(page.locator("#rows tr")).to_have_count(1)
+                    page.locator(f"#rows tr[data-id='{podcast['id']}']").click()
+                    page.locator("[data-tab=general]").click()
+                    expect(page.locator("#detailBody")).to_contain_text(spec["feed"])
+                    expect(page.locator("#detailBody")).to_contain_text(spec["publisher"])
+                    expect(page.locator("#detailBody")).to_contain_text(spec["url"])
+                    expect(page.locator("[data-open=feed]")).to_be_visible()
+                    page.screenshot(path=str(out / "11-podcast-details.png"))
+                    page.locator("[data-action=remove]").first.click()
+                    await_jobs(lambda js: len(js) == 5, "remove paused podcast QA job")
+                    page.locator("#statusNav [data-key=all]").click()
+                    report["podcast_ui"] = {"verified": True, "source": "historical" if historical else "rolling show",
+                                            "title": chosen["title"], "date": chosen["date"], "feed": spec["feed"],
+                                            "publisher": spec["publisher"], "preview_total": preview_data["total"],
+                                            "selected": 1, "queued_paused": True, "acquisition_attempts": 0}
+                    record("Installed UI previews public RSS, selects one specific episode, displays provenance, and queues it paused")
+
                     assert errors == [], f"Browser errors: {errors}"
                     record("No JavaScript or browser console errors before shutdown")
                     shutting_down[0] = True
