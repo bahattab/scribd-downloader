@@ -301,6 +301,25 @@ def run_test(args, scratch, out, report):
                     page.locator("#theme").click()
                     expect(page.locator("body")).to_have_class(re.compile(r"\bdark\b"))
                     await_settings({"theme": "dark"})
+                    # The class alone does not prove the palette is readable.
+                    contrast = page.evaluate("""() => {
+                      const rgb = text => text.match(/\\d+/g).slice(0, 3).map(Number);
+                      const luminance = c => c.map(x => {const v=x/255;
+                        return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4;
+                      }).reduce((a,v,i)=>a+v*[0.2126,0.7152,0.0722][i],0);
+                      const ratio = (fg,bg) => {const a=luminance(rgb(fg)),b=luminance(rgb(bg));
+                        return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);};
+                      const body=getComputedStyle(document.body);
+                      const row=getComputedStyle(document.querySelector('#rows tr'));
+                      const menu=getComputedStyle(document.querySelector('.menu'));
+                      const menuText=getComputedStyle(document.querySelector('.menu button'));
+                      return {body:ratio(body.color,body.backgroundColor),
+                        row:ratio(row.color,body.backgroundColor),
+                        menu:ratio(menuText.color,menu.backgroundColor)};
+                    }""")
+                    assert all(value >= 4.5 for value in contrast.values()), contrast
+                    report["dark_contrast"] = contrast
+                    record("Dark theme foreground and canvas contrast pass regression check")
                     page.screenshot(path=str(out / "04-arabic-dark.png"))
                     page.reload(wait_until="domcontentloaded")
                     expect(page.locator("html")).to_have_attribute("lang", "ar")

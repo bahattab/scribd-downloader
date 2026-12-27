@@ -1,4 +1,4 @@
-# Free Scribd Downloader • 0.6.1
+# Free Scribd Downloader • 0.6.2
 
 **برنامج مستقلّ لإدارة تنزيل المستندات**، تطوير للإصدار 0.5.0 من مشروع [Free Scribd Downloader](https://github.com/bahattab/scribd-downloader). يستبدل واجهة تنزيل الدفعة الواحدة بلوحة إدارة تنزيلات دائمة، مستوحاة وظيفيًّا من qBittorrent، من دون الاعتماد عليه أو نسخ تصميمه حرفيًّا.
 
@@ -50,6 +50,6 @@ python tests/browser_smoke.py --screenshots qa
 
 ## Engineering notes (English)
 
-The existing 0.5.0 repository was reviewed at commit `edd5ec3d7fe114e40246e77693d03964542950a5`. It provided a sequential desktop/web workflow, ephemeral jobs and PDF output. Version 0.6.1 is a self-contained successor with a Python scheduler and local browser-based desktop UI, preserving the project's Arabic filenames and safe duplicate handling. It deliberately uses explicit authorized download links rather than the earlier embed rendering worker. The app uses original branding and layout; the reference is [qBittorrent](https://github.com/qbittorrent/qBittorrent), not its BitTorrent engine or a replica of its interface.
+The existing 0.5.0 repository was reviewed at commit `edd5ec3d7fe114e40246e77693d03964542950a5`. It provided a sequential desktop/web workflow, ephemeral jobs and PDF output. Version 0.6.2 is a self-contained successor with a Python scheduler and local browser-based desktop UI, preserving the project's Arabic filenames and safe duplicate handling. It deliberately uses explicit authorized download links rather than the earlier embed rendering worker. The app uses original branding and layout; the reference is [qBittorrent](https://github.com/qbittorrent/qBittorrent), not its BitTorrent engine or a replica of its interface.
 
 Runtime: Python 3.10+, pypdf, python-docx; LibreOffice optional. PyInstaller is needed only for the Windows build script. Tests use original/generated fixtures, not protected content. The Windows release workflow gates publishing on a native executable self-test, browser smoke test, real HTTPS fixture download, and installed-app test. The Scribd public-domain probe records success or unavailability separately; an unavailable probe does not mean Scribd downloading succeeded.

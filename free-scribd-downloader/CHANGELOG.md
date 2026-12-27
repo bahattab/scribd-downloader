@@ -1,3 +1,8 @@
+# 0.6.2
+
+- Fix inherited foreground and canvas colors in the dark theme, discovered in the installed-app screenshots.
+- Regression-test dark-theme foreground and text contrast.
+
 # 0.6.1
 
 - Native Windows x64 installer and portable build, with SHA-256 checksums.
