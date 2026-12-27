@@ -3,3 +3,4 @@ python-docx>=1.2,<2
 
 Pillow>=11,<14
 tinytag>=2.3,<3
+websockets>=15,<17

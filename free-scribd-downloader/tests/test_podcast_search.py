@@ -271,6 +271,54 @@ class PodcastNameSearchTests(unittest.TestCase):
         self.assertTrue(fallback['partial'])
         self.assertFalse(fallback['results'][0]['everandVerified'])
 
+    def test_direct_paging_keeps_every_public_card_and_no_directory(self):
+        t = Transport()
+        cards = ''.join(f'<article data-e2e="cell"><a href="https://www.everand.com/podcast/{i}/Episode"></a><p data-e2e="title">Unrelated literal title {i}</p></article>' for i in range(1,41)).encode()
+        visited=[]
+        def renderer(url):
+            visited.append(url)
+            return {'html':cards,'status':'success','reportedTotal':17909,'hasNextPage':True,
+                    'paginationText':'41 - 80 of 17,909 results'}
+        result=search_podcasts('Science Vs','episode',t,source='everand',page=2,catalogue_renderer=renderer)
+        self.assertEqual(len(result['results']),40)
+        self.assertEqual(result['catalogueTotal'],17909)
+        self.assertTrue(result['hasNext'] and result['hasPrevious'])
+        self.assertEqual(result['page'],2)
+        self.assertFalse(t.calls)
+        self.assertEqual(visited,[everand_search_url('Science Vs',2)])
+        empty_filter=search_podcasts('Science Vs','show',t,source='everand',page=2,catalogue_renderer=renderer)
+        self.assertFalse(empty_filter['results'])
+        self.assertTrue(empty_filter['hasNext'])
+        self.assertEqual(empty_filter['everandSearchStatus'],'public-listings-observed')
+
+    def test_empty_and_unavailable_are_distinct(self):
+        t=Transport()
+        empty=search_podcasts('County','show',t,source='everand',catalogue_renderer=lambda _: {'status':'empty','html':None,'reportedTotal':0})
+        self.assertEqual(empty['everandSearchStatus'],'empty')
+        self.assertFalse(empty['partial'] or empty['hasNext'])
+        failed=search_podcasts('County','show',t,source='everand',catalogue_renderer=lambda _: {'status':'challenge','detail':'Access not available'})
+        self.assertEqual(failed['everandSearchStatus'],'unavailable')
+        self.assertEqual(failed['catalogueStatus'],'challenge')
+        self.assertTrue(failed['partial'])
+        self.assertFalse(t.calls)
+        fallback=search_podcasts('County','show',t,catalogue_renderer=lambda _: {'status':'challenge'})
+        self.assertEqual(fallback['results'][0]['provider'],'Apple Podcasts')
+        self.assertFalse(fallback['results'][0]['everandVerified'])
+
+    def test_directory_paging_and_bounds(self):
+        rows=[show_row(collectionName=f'County Report {i}',feedUrl=f'https://publisher.example/feed{i}.rss') for i in range(80)]
+        t=Transport(shows=rows)
+        def no_browser(url):raise AssertionError('Directory mode must not launch browser')
+        a=search_podcasts('County','show',t,source='directory',catalogue_renderer=no_browser)
+        b=search_podcasts('County','show',t,source='directory',page=2,catalogue_renderer=no_browser)
+        c=search_podcasts('County','show',t,source='directory',page=3,catalogue_renderer=no_browser)
+        self.assertEqual([len(x['results']) for x in (a,b,c)],[30,30,20])
+        self.assertEqual(len({x['title'] for page in (a,b,c) for x in page['results']}),80)
+        self.assertTrue(a['hasNext'] and b['hasNext'])
+        self.assertFalse(c['hasNext'])
+        for kwargs in ({'page':0},{'page':1001},{'page':True},{'page':'2'},{'source':'invalid'},{'visible':'yes'}):
+            with self.assertRaises(ValueError):search_podcasts('County',transport=t,**kwargs)
+
     def test_direct_listing_resolver_preserves_fail_closed_identity_gate(self):
         url = 'https://www.everand.com/podcast-show/12345/The-Example-County'
         payload = f'<article data-e2e="cell"><a href="{url}"></a><p data-e2e="title">{SHOW}</p></article>'.encode()
@@ -291,9 +339,7 @@ class PodcastNameSearchTests(unittest.TestCase):
                    'discoveryMethod': 'everand-public-metadata+apple-directory+rss'}):
             result = resolve_search_result(record, Transport())
             self.assertTrue(result['everandVerified'])
-        with patch('podcast_search._browser_path') as browser:
-            self.assertIsNone(render_everand_search('https://www.everand.com/listen/podcast/123'))
-            browser.assert_not_called()
+        self.assertEqual(render_everand_search('https://www.everand.com/listen/podcast/123')['status'], 'invalid-url')
 
 
 if __name__ == '__main__':

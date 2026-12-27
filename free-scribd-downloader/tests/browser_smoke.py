@@ -612,6 +612,7 @@ def run_test(args, scratch, out, report):
                         expect(page.locator("#podcastUrl")).to_have_value("")
                         page.locator("#podcastSearchQuery").fill(query)
                         page.locator("#podcastSearchKind").select_option(kind)
+                        page.locator("#podcastSearchSource").select_option("directory")
                         with page.expect_response(lambda r:r.url==url+"/api/podcast-search" and
                                                   r.request.method=="POST",timeout=120_000) as search_resp:
                             page.locator("#podcastSearchBtn").click()
@@ -666,6 +667,42 @@ def run_test(args, scratch, out, report):
                         page.locator("#statusNav [data-key=all]").click()
                     report["podcast_name_ui"]={"verified":True,"cases":name_ui}
                     record("Installed UI independently searches show and episode names, verifies their public RSS and queues with no URL input")
+
+                    # Installed application direct catalogue only: never accept a
+                    # directory result as proof of an Everand listing.
+                    page.locator("#podcast").click()
+                    expect(page.locator("#podcastDialog")).to_be_visible()
+                    page.locator("#podcastSearchQuery").fill("Science Vs")
+                    page.locator("#podcastSearchKind").select_option("all")
+                    page.locator("#podcastSearchSource").select_option("everand")
+                    with page.expect_response(lambda r:r.url==url+"/api/podcast-search" and
+                                              r.request.method=="POST",timeout=120_000) as direct_resp:
+                        page.locator("#podcastSearchBtn").click()
+                    direct=direct_resp.value.json()
+                    assert direct_resp.value.status==200 and direct["source"]=="everand" and direct["page"]==1
+                    assert all(r["provider"]=="Everand" and r["everandListed"] for r in direct["results"])
+                    expect(page.locator("#podcastUrl")).to_have_value("")
+                    direct_ui={"verified":True,"directVerified":bool(direct["results"]),
+                               "status":direct["everandSearchStatus"],"diagnostic":direct["catalogueStatus"],
+                               "resultCount":len(direct["results"]),"page2Verified":False}
+                    page.screenshot(path=str(out/"16-direct-catalogue.png"))
+                    if direct.get("hasNext") and direct["results"]:
+                        expect(page.locator("#podcastSearchNext")).to_be_enabled()
+                        with page.expect_response(lambda r:r.url==url+"/api/podcast-search" and
+                                                  r.request.method=="POST",timeout=120_000) as next_resp:
+                            page.locator("#podcastSearchNext").click()
+                        nxt=next_resp.value.json()
+                        assert next_resp.value.status==200 and nxt["page"]==2
+                        assert all(r["provider"]=="Everand" and r["everandListed"] for r in nxt["results"])
+                        direct_ui["page2Verified"]=bool(nxt["results"]) and {r["sourceUrl"] for r in nxt["results"]}!={r["sourceUrl"] for r in direct["results"]}
+                        direct_ui["page2Status"]=nxt["everandSearchStatus"]
+                        page.screenshot(path=str(out/"17-direct-catalogue-page2.png"))
+                    else:
+                        assert direct["everandSearchStatus"] in ("unavailable","empty","public-listings-observed")
+                    page.locator("#podcastDialog").press("Escape")
+                    expect(page.locator("#podcastDialog")).not_to_be_visible()
+                    report["podcast_catalogue_ui"]=direct_ui
+                    record("Installed UI exercises direct-only public catalogue and paging when accessible; no-directory fallback and honest unavailable status")
 
                     assert errors == [], f"Browser errors: {errors}"
                     record("No JavaScript or browser console errors before shutdown")

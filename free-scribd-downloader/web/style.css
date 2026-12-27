@@ -54,3 +54,17 @@
 #podcastSearchBack{align-self:flex-start;border:1px solid var(--line)}
 @media(max-width:480px){.pod-search-controls{flex-wrap:wrap}.media-dialog .pod-search-controls input{flex:1 0 100%}.pod-search-controls select{flex:1}.pod-result{align-items:flex-start;gap:8px}.pod-result button{max-width:100px;font-size:11px;padding-inline:7px}.pod-search-list{max-height:205px}}
 .pod-everand-link{color:var(--accent-text);font-size:11px;align-self:flex-start}
+
+/* Catalogue sources and page navigation: preserve access on narrow windows. */
+.pod-search-options{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;font-size:12px}
+.pod-search-options select{min-width:132px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit;padding:7px;flex:1}
+.media-dialog .pod-search-options .checkline{display:flex;align-items:center;gap:6px;margin:0;flex-wrap:nowrap;font-size:12px}
+.media-dialog .pod-search-options .checkline[hidden]{display:none}
+.pod-search-pager{margin-top:8px;justify-content:center}
+.pod-search-pager[hidden],.pod-search-list[hidden]{display:none}
+#podcastSearchPageLabel{min-width:58px;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:480px){.pod-search-options .checkline{flex-basis:100%}}
+.pod-search-jump{margin-inline-start:auto}
+.media-dialog .pod-search-jump input{width:66px;max-width:100%;padding:5px;margin:0;font-variant-numeric:tabular-nums}
+.pod-search-jump label{font-size:11px;color:var(--muted);margin:0}
+@media(max-width:480px){.pod-search-pager{justify-content:flex-start}.pod-search-jump{margin-inline-start:0}}

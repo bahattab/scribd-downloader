@@ -88,8 +88,8 @@ class TransferManager:
                 self.jobs.append(j);created.append(id);self.log(j,'Added to queue')
             self.save()
         return {'ids':created,'duplicates':duplicates}
-    def search_podcasts(self,query,kind='all'):
-        result=search_podcasts(query,kind);ticket=uuid.uuid4().hex
+    def search_podcasts(self,query,kind='all',page=1,source='auto',visible=False):
+        result=search_podcasts(query,kind,page=page,source=source,visible=visible);ticket=uuid.uuid4().hex
         records=result['results']
         with self.lock:
             now=time.monotonic()
@@ -97,7 +97,7 @@ class TransferManager:
             while len(self.podcast_searches)>=5:self.podcast_searches.pop(next(iter(self.podcast_searches)))
             self.podcast_searches[ticket]=(now+900,copy.deepcopy(records))
         fields=('kind','title','show','publisher','date','provider','sourceUrl','everandVerified','everandListed','catalogueStatus','directoryProvider','directoryMatchStatus','directorySourceUrl')
-        return {**{k:result[k] for k in ('query','kind','partial','warnings','everandSearchUrl','everandSearchStatus','provider','everandVerified','catalogueStatus') if k in result},
+        return {**{k:result[k] for k in ('query','kind','partial','warnings','everandSearchUrl','everandSearchStatus','provider','everandVerified','catalogueStatus','catalogueDetail','catalogueTotal','cataloguePaginationText','cataloguePublicCards','directoryResultCount','source','page','hasNext','hasPrevious') if k in result},
                 'ticket':ticket,'results':[{'index':i,**{k:r[k] for k in fields if k in r}} for i,r in enumerate(records)]}
     def preview_search_podcast(self,ticket,index):
         if not isinstance(ticket,str) or type(index) is not int:raise ValueError('Invalid podcast search selection.')

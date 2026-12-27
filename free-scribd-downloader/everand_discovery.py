@@ -193,19 +193,20 @@ def publisher_in_page(publisher,show):
     if any(publisher_agrees(name,a) for a in show['authors']):return True
     return len(name.split())>=2 and ' '+name+' ' in ' '+normal(show['description'])+' '
 
-def apple_rows(title,transport,entity='podcast'):
-    query='https://itunes.apple.com/search?'+urlencode({'term':title,'media':'podcast','entity':entity,'limit':50})
+def apple_rows(title,transport,entity='podcast',limit=50):
+    if type(limit) is not int or not 1<=limit<=200:raise ValueError('Directory limit must be 1–200.')
+    query='https://itunes.apple.com/search?'+urlencode({'term':title,'media':'podcast','entity':entity,'limit':limit})
     def validate_directory(v):
         u=urlsplit(checked_url(v))
         if u.hostname!='itunes.apple.com' or u.path!='/search':raise ValueError('Unexpected podcast directory redirect.')
         return u.geturl()
-    data,_,_,final=transport(query,lambda:None,lambda *a:None,max_size=2*1024*1024,
+    data,_,_,final=transport(query,lambda:None,lambda *a:None,max_size=8*1024*1024,
                              accept='application/json,text/javascript',url_validator=validate_directory)
     validate_directory(final)
     try:rows=json.loads(data).get('results',[])
     except (ValueError,AttributeError,TypeError) as ex:raise Unavailable('Podcast directory response was not valid JSON.') from ex
     if not isinstance(rows,list):raise Unavailable('Podcast directory response was not valid JSON.')
-    return rows[:50]
+    return rows[:limit]
 
 def apple_candidates(title,transport,validate_feed):
     found={}

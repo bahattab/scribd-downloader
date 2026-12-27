@@ -1,0 +1,622 @@
+"""Bounded, anonymous rendering of the ordinary public Everand search page.
+
+Use a fresh profile in an installed Chromium browser, with its normal sandbox,
+then wait in real wall-clock time for the visible search controls and result
+cards. The browser is never attached to an existing user session. The only
+DevTools data collected is the current page's *visible* public result links,
+titles, pagination and interstitial indicators. No network interception, hidden
+page state, private APIs, account credentials, media URLs or challenge bypass.
+"""
+from __future__ import annotations
+
+import html
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+from urllib.parse import parse_qs, urlsplit
+
+from websockets.sync.client import connect
+from websockets.exceptions import WebSocketException
+
+from documents import checked_url
+from everand_discovery import route, public_catalogue_url
+
+
+MAX_PAGE = 1000
+MAX_CARDS = 100
+MAX_WIRE_BYTES = 512 * 1024
+BROWSER_SECONDS = 35
+POLL_SECONDS = .45
+# Limit simultaneous isolated browsers even if the local HTTP API is called
+# repeatedly. Never block a request indefinitely waiting for a browser slot.
+_BROWSER_SLOTS = threading.BoundedSemaphore(2)
+_HOSTS = {'www.everand.com', 'everand.com'}
+_PORT_PATH = re.compile(r'/devtools/browser/[A-Za-z0-9_-]{8,100}')
+_PAGE_ID = re.compile(r'[A-Za-z0-9_-]{8,100}')
+_COUNT = re.compile(r'(?P<start>[\d,]+)\s*[-–—]\s*(?P<end>[\d,]+)\s+of\s+(?P<total>[\d,]+)\s+results?\b', re.I)
+_TOTAL_ONLY = re.compile(r'^\s*(?P<total>[\d,]+)\s+results?\b', re.I)
+
+
+def _url_parts(value):
+    """Return (query,page,all_language) for an allowlisted public navigation."""
+    if not isinstance(value, str) or len(value) > 2048:
+        raise ValueError('Invalid public search URL.')
+    try:
+        # checked_url removes fragments. Reject those instead of silently
+        # accepting or navigating an alternative client-side route.
+        checked = checked_url(value)
+        p = urlsplit(checked)
+        q = parse_qs(p.query, strict_parsing=True, keep_blank_values=True, max_num_fields=5)
+        core = {'query', 'content_type', 'page'}
+        all_language = set(q) == core | {'ct_lang', 'filters'}
+        valid_params = (set(q) == core or (all_language and q.get('ct_lang') == ['0']
+                        and q.get('filters') == ['{"language":["0"]}']))
+        if (checked != value or p.hostname not in _HOSTS or p.netloc not in _HOSTS
+                or p.path != '/search' or not valid_params
+                or any(len(v) != 1 for v in q.values()) or q['content_type'] != ['podcasts']):
+            raise ValueError
+        name, page = q['query'][0], q['page'][0]
+        if (not 2 <= len(name) <= 200 or name != ' '.join(name.split())
+                or any(unicodedata.category(c) in {'Cc', 'Cf'} for c in name)
+                or not any(c.isalnum() for c in name)
+                or re.search(r'(?i)(?:://|^\s*(?:https?|ftp|file|data|javascript):|\bwww\.|\b(?:everand|scribd|slideshare|itunes|podcasts\.apple)\.com\b)', name)
+                or re.fullmatch(r'(?i)[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:[/#?].*)?', name)
+                or any(c in '<>{}\\' for c in name) or not re.fullmatch(r'[1-9][0-9]{0,3}', page)
+                or not 1 <= int(page) <= MAX_PAGE):
+            raise ValueError
+        return name, int(page), all_language
+    except (TypeError, ValueError, UnicodeError):
+        raise ValueError('Invalid public Everand search URL.') from None
+
+
+def _browser_paths():
+    """Standard installed binaries, including ordinary Playwright cached Chromium.
+
+    Do not trust page-provided paths, PATH executables, or arbitrary environment
+    binary overrides. Playwright Chromium is a real browser and needs no driver
+    when using the standard loopback debugging endpoint.
+    """
+    paths, caches = [], []
+    if os.name == 'nt':
+        for key in ('ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'LOCALAPPDATA'):
+            root = os.environ.get(key)
+            if root:
+                paths.extend(Path(root) / p for p in (
+                    'Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe'))
+        if os.environ.get('LOCALAPPDATA'):
+            caches.append((Path(os.environ['LOCALAPPDATA']) / 'ms-playwright',
+                           ('chrome-win64/chrome.exe', 'chrome-win/chrome.exe')))
+    elif sys.platform == 'darwin':
+        paths = [Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+                 Path('/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'),
+                 Path('/Applications/Chromium.app/Contents/MacOS/Chromium')]
+        caches.append((Path.home() / 'Library/Caches/ms-playwright',
+                       ('chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium',
+                        'chrome-mac-x64/Chromium.app/Contents/MacOS/Chromium',
+                        'chrome-mac/Chromium.app/Contents/MacOS/Chromium')))
+    else:
+        paths = [Path(p) for p in ('/usr/bin/google-chrome', '/usr/bin/microsoft-edge',
+                                   '/usr/bin/chromium', '/usr/bin/chromium-browser')]
+        caches.append((Path.home() / '.cache/ms-playwright', ('chrome-linux64/chrome', 'chrome-linux/chrome')))
+    for root, relatives in caches:
+        try:
+            folders = sorted((p for p in root.glob('chromium-*')
+                              if re.fullmatch(r'chromium-[0-9]+', p.name)),
+                             key=lambda p: int(p.name.split('-')[-1]), reverse=True)
+            for folder in folders[:2]:
+                paths.extend(folder / rel for rel in relatives)
+        except OSError:
+            pass
+    unique = {}
+    for p in paths:
+        try:
+            if p.is_file():
+                # Preserve installed wrappers where necessary while avoiding
+                # duplicate launch attempts for the same actual executable.
+                unique.setdefault(os.path.normcase(str(p.resolve())), str(p))
+        except OSError:
+            pass
+    return list(unique.values())[:6]
+
+
+def _browser_args(browser, profile, visible):
+    argv = [browser, '--user-data-dir=' + str(profile), '--remote-debugging-address=127.0.0.1',
+            '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
+            '--disable-extensions', '--disable-sync', '--disable-background-mode',
+            '--window-size=1280,900']
+    if not visible:
+        argv.append('--headless=new')
+    return argv + ['about:blank']
+
+
+def _stop_browser(proc):
+    """Stop only our own temporary browser process tree/group."""
+    try:
+        if os.name == 'nt':
+            if proc.poll() is None:
+                subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=2, check=False,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        else:
+            # Child was created in a new session. The process group belongs
+            # only to the browser instance we launched, not the user's browser.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    except (OSError, subprocess.SubprocessError):
+        pass
+    finally:
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=1)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def _port_from_profile(profile):
+    try:
+        with (profile / 'DevToolsActivePort').open('rb') as f:
+            lines = f.read(512).decode('ascii').splitlines()
+        if (len(lines) != 2 or not re.fullmatch(r'[0-9]{1,5}', lines[0])
+                or not _PORT_PATH.fullmatch(lines[1])):
+            return None
+        port = int(lines[0])
+        return port if 1024 <= port <= 65535 else None
+    except (OSError, UnicodeError, ValueError):
+        return None
+
+
+def _local_page_socket(port, timeout):
+    # http.client connects directly to loopback (no system HTTP proxy). Only
+    # the page target created by our isolated browser can be selected; never
+    # follow service-provided hosts or arbitrary ws URLs.
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
+    try:
+        conn.request('GET', '/json/list', headers={'Connection': 'close'})
+        res = conn.getresponse()
+        if res.status != 200:
+            return None
+        raw = res.read(MAX_WIRE_BYTES + 1)
+        if len(raw) > MAX_WIRE_BYTES:
+            return None
+        targets = json.loads(raw)
+        if not isinstance(targets, list):
+            return None
+        for t in targets:
+            if not isinstance(t, dict) or t.get('type') != 'page' or t.get('url') != 'about:blank':
+                continue
+            identifier = t.get('id')
+            if not isinstance(identifier, str) or not _PAGE_ID.fullmatch(identifier):
+                continue
+            expected = f'ws://127.0.0.1:{port}/devtools/page/{identifier}'
+            if t.get('webSocketDebuggerUrl') == expected:
+                return expected
+        return None
+    finally:
+        conn.close()
+
+
+class _CDPError(Exception):
+    pass
+
+
+class _PageCDP:
+    def __init__(self, ws, end):
+        self.ws = ws
+        self.end = end
+        self.serial = 0
+        self.document_url = None
+        self.http_status = None
+
+    def command(self, method, params=None, seconds=2):
+        self.serial += 1
+        identifier = self.serial
+        deadline = min(self.end, time.monotonic() + seconds)
+        if deadline <= time.monotonic():
+            raise TimeoutError
+        self.ws.send(json.dumps({'id': identifier, 'method': method, 'params': params or {}}))
+        while time.monotonic() < deadline:
+            reply = json.loads(self.ws.recv(timeout=max(.01, deadline - time.monotonic())))
+            if not isinstance(reply, dict):
+                continue
+            if reply.get('id') != identifier:
+                self._event(reply)
+                continue  # browser event, or delayed response to an older call
+            if 'error' in reply:
+                raise _CDPError(method)
+            return reply.get('result', {})
+        raise TimeoutError
+
+    def _event(self, event):
+        # Only the status of the exact ordinary search document is evidence.
+        # Do not retain other resources, headers, bodies or private endpoints.
+        if event.get('method') != 'Network.responseReceived' or self.document_url is None:
+            return
+        params = event.get('params', {})
+        if not isinstance(params, dict) or params.get('type') != 'Document':
+            return
+        response = params.get('response', {})
+        if not isinstance(response, dict):
+            return
+        try:
+            if not _same_search(response.get('url'), self.document_url):
+                return
+            status = response.get('status')
+            if type(status) in (int, float) and status == int(status) and 100 <= status <= 599:
+                self.http_status = int(status)
+        except (ValueError, OverflowError, TypeError):
+            pass
+
+    def read(self):
+        result = self.command('Runtime.evaluate', {
+            'expression': _VISIBLE_SEARCH,
+            'returnByValue': True,
+            'awaitPromise': False,
+        })
+        if 'exceptionDetails' in result or not isinstance(result.get('result', {}).get('value'), dict):
+            raise _CDPError('Visible search page not ready.')
+        return result['result']['value']
+
+
+# This constant script is evaluated only on the isolated page. Return a small,
+# JSON-safe projection of public visible controls/cards, not document HTML,
+# script text, page runtime state, or request information. No HTML injection or
+# query-dependent JavaScript is generated. Scroll is deliberately not needed:
+# rendered result cards below the fold remain visible ordinary page elements.
+_VISIBLE_SEARCH = r'''(() => {
+    const visible = e => {
+        if (!e || !(e instanceof HTMLElement)) return false;
+        if (e.closest('[hidden],[inert],[aria-hidden="true"],.visually_hidden,.visually-hidden,.sr-only')) return false;
+        const r = e.getBoundingClientRect();
+        if (!r.width || !r.height) return false;
+        for (let a=e; a; a=a.parentElement) {
+            const s=getComputedStyle(a);
+            if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0') return false;
+        }
+        return true;
+    };
+    const clean = (v,n) => (v || '').replace(/\s+/g,' ').trim().slice(0,n);
+    const direct = u => u.protocol === 'https:' &&
+        (u.hostname === 'www.everand.com' || u.hostname === 'everand.com') &&
+        !u.port && !u.username && !u.password && /^\/(podcast-show|podcast)\/[0-9]+(?:\/[^/]+)?\/?$/.test(u.pathname);
+    const cards = [];
+    const visibleCards = Array.from(document.querySelectorAll('article[data-e2e="cell"]')).filter(visible).slice(0,100);
+    for (const card of visibleCards) {
+        const titles = Array.from(card.querySelectorAll('[data-e2e="title"]')).filter(visible).map(e=>clean(e.innerText,500)).filter(Boolean);
+        const links = [];
+        const labels = [];
+        for (const e of card.querySelectorAll('a[href]')) {
+            if (!visible(e)) continue;
+            try {
+                const u=new URL(e.href);
+                if (!direct(u)) continue;
+                u.search='';u.hash='';
+                links.push(u.href.slice(0,2048));
+                // The public overlay anchor's accessible name is ordinary
+                // UI metadata (screen readers); never inspect arbitrary
+                // hidden text or page state. Use only explicit aria-label or
+                // its observed direct visually_hidden accessibility span.
+                const label = clean(e.getAttribute('aria-label') ||
+                     Array.from(e.children).filter(x=>
+                         x.matches('span.visually_hidden') &&
+                         !x.closest('[hidden],[inert],[aria-hidden="true"]') &&
+                         getComputedStyle(x).display !== 'none' &&
+                         getComputedStyle(x).visibility === 'visible'
+                     ).map(x=>x.innerText).join(' '),500);
+                if (label) labels.push(label);
+            } catch (_) {}
+        }
+        const t = Array.from(new Set(titles));
+        const l = Array.from(new Set(links));
+        const a = Array.from(new Set(labels));
+        if (t.length===1 && l.length===1) {
+            // Prefer a verified accessible title when the visible title has
+            // its exact prefix plus synopsis/truncation. Never invent it from
+            // a slug, and reject unrelated/conflicting labels.
+            const isPrefix = (full,prefix) => full === prefix ||
+                (full.startsWith(prefix) && /^[:\s.?!—–-]/.test(full.slice(prefix.length)));
+            const best = (a.length === 1 && isPrefix(t[0],a[0])) ? a[0] : t[0];
+            cards.push({title:best,url:l[0]});
+        }
+    }
+    const body = (document.body && document.body.innerText || '').slice(0,120000);
+    const lines = body.split(/\r?\n/).map(x=>clean(x,350)).filter(Boolean);
+    const count = lines.find(x=>/[0-9][0-9,]*\s*[-–—]\s*[0-9][0-9,]*\s+of\s+[0-9][0-9,]*\s+results?\b/i.test(x)) ||
+                  lines.find(x=>/^\s*[0-9][0-9,]*\s+results?\b/i.test(x)) || '';
+    const empty = lines.some(x=>/^(?:no results(?: found)?|no search results|we couldn['’]?t find any results|we couldn['’]?t find what you(?: are|'re|’re) looking for)[.!]?(?:\s+for\s+["“].{1,230}["”])?$/i.test(x));
+    // A regular page also has global Sign In controls. Do not confuse those
+    // with a browser challenge/login interstitial. Require a challenge page
+    // title, unambiguous standalone message, or visible dedicated challenge
+    // control with no rendered catalogue cards.
+    const title = clean(document.title,160);
+    const challengeTitle = /^(?:just a moment(?:\.\.\.)?|attention required!?|access denied|request blocked|verify (?:you are|that you're) human|sign in(?: to everand)?|log in(?: to everand)?)(?:\s*\|.*)?$/i.test(title);
+    const challengeLine = lines.slice(0,25).some(x=>/^(?:please )?(?:verify (?:you are|that you are|that you're|you're) human|checking your browser(?: before accessing.*)?|access denied|request blocked|unusual traffic|your request has been blocked|you have been blocked|enable javascript and cookies to continue)[.!]?$/i.test(x));
+    const challengeControl = Array.from(document.querySelectorAll('iframe[title*="challenge" i],iframe[title*="captcha" i],#challenge-running,#challenge-stage')).some(visible);
+    const next = Array.from(document.querySelectorAll('nav[aria-label="Pagination"] button[aria-label="next" i]')).filter(visible);
+    const nextEnabled = next.length === 1 ?
+        !next[0].disabled && next[0].getAttribute('aria-disabled') !== 'true' : null;
+    return {url:location.href.slice(0,2048), ready:document.readyState, cards,
+        visibleCards:visibleCards.length, paginationText:count, nextEnabled,
+        empty, challenge:!cards.length && (challengeTitle||challengeLine||challengeControl)};
+})()'''
+
+
+def _clean_text(v, limit):
+    if not isinstance(v, str):
+        return ''
+    clean = ''.join(' ' if unicodedata.category(c) in {'Cc', 'Cf'} else c for c in v)
+    return ' '.join(clean.split())[:limit].strip()
+
+
+def _pagination(text, page):
+    text = _clean_text(text, 350)
+    try:
+        m = _COUNT.search(text)
+        if m:
+            start, end, total = (int(m[k].replace(',', '')) for k in ('start', 'end', 'total'))
+            if 0 <= start <= end <= total <= 10**9 and (start > 0 or total == 0):
+                return text, total, end < total
+        m = _TOTAL_ONLY.match(text)
+        if m:
+            total = int(m['total'].replace(',', ''))
+            if 0 <= total <= 10**9:
+                return text, total, False if total == 0 else None
+    except ValueError:
+        pass
+    # Do not retain arbitrary unverified page content as diagnostic data.
+    return '', None, None
+
+
+def _project_cards(raw):
+    found = {}
+    conflicted = set()
+    if not isinstance(raw, list):
+        return []
+    for entry in raw[:MAX_CARDS]:
+        if not isinstance(entry, dict):
+            continue
+        title, url = _clean_text(entry.get('title'), 500), entry.get('url')
+        if not title or not isinstance(url, str):
+            continue
+        try:
+            p = urlsplit(checked_url(url))
+            key = route(url)
+            if (not key or p.hostname not in _HOSTS or p.netloc not in _HOSTS
+                    or p.path.startswith('/listen/') or public_catalogue_url(url) != url):
+                continue
+        except (TypeError, ValueError):
+            continue
+        if key in found and found[key]['title'] != title:
+            conflicted.add(key)
+        else:
+            found[key] = {'title': title, 'url': url}
+    return [v for k, v in found.items() if k not in conflicted]
+
+
+def _safe_html(cards):
+    # Existing catalogue parser expects these public markers. This synthetic
+    # projection contains no page source, hidden text or active content.
+    return ('<html><body>' + ''.join(
+        '<article data-e2e="cell"><a href="' + html.escape(c['url'], quote=True) +
+        '"></a><p data-e2e="title">' + html.escape(c['title']) + '</p></article>'
+        for c in cards) + '</body></html>').encode('utf-8')
+
+
+def _same_search(value, wanted):
+    try:
+        actual = _url_parts(value)
+        return (actual[0].casefold(), *actual[1:]) == (wanted[0].casefold(), *wanted[1:])
+    except (TypeError, ValueError):
+        return False
+
+
+def _state(raw, wanted):
+    if not isinstance(raw, dict):
+        return 'pending', [], '', None, None
+    current = raw.get('url')
+    if not _same_search(current, wanted):
+        # A navigation can briefly be about:blank. Never consume cards from a
+        # different page/query. Return a fixed reason for a visible challenge;
+        # don't retain a redirect URL or any potentially sensitive tokens.
+        if raw.get('challenge') is True:
+            return 'challenge', [], '', None, None
+        return 'pending', [], '', None, None
+    cards = _project_cards(raw.get('cards'))
+    text, total, has_next = _pagination(raw.get('paginationText'), wanted[1])
+    button = raw.get('nextEnabled')
+    if type(button) is bool:
+        has_next = button if has_next is None or has_next == button else None
+    if cards:
+        return 'success', cards, text, total, has_next
+    if raw.get('challenge') is True:
+        return 'challenge', [], '', None, None
+    if ((raw.get('empty') is True or total == 0) and raw.get('ready') == 'complete'
+            and raw.get('visibleCards') == 0):
+        return 'empty', [], text, total if total is not None else 0, False
+    return 'pending', [], text, total, has_next
+
+
+def _result(status, started, detail, browser='', cards=None, pagination='', total=None, has_next=None, http_status=None):
+    return {'status': status, 'detail': detail, 'browser': browser,
+            'elapsedSeconds': round(max(0, time.monotonic() - started), 3),
+            'html': _safe_html(cards or []) if status in {'success', 'empty'} else None,
+            'publicCardCount': len(cards or []), 'paginationText': pagination,
+            'reportedTotal': total, 'hasNextPage': has_next, 'httpStatus': http_status}
+
+
+def _wait_for_results(page, wanted, start):
+    previous = None
+    stable_since = 0.0
+    saw_cards = None
+    while time.monotonic() < page.end:
+        try:
+            raw = page.read()
+            state = _state(raw, wanted)
+            if not _same_search(raw.get('url'), wanted):
+                saw_cards = None
+        except (TimeoutError, _CDPError, ValueError, TypeError):
+            state = ('pending', [], '', None, None)
+        status, cards, text, total, has_next = state
+        if page.http_status in {401, 403, 429}:
+            return 'challenge', [], '', None, None
+        if status == 'challenge':
+            return state
+        if status in {'success', 'empty'}:
+            # A rendering shell or loading indicator is NOT an empty page.
+            # Let hydration settle and require a consistent visible snapshot;
+            # a positively observed set may survive a late transient context
+            # reset, but never return data on a challenge.
+            if status == 'success':
+                saw_cards = state
+            fingerprint = (status, tuple((c['title'], c['url']) for c in cards), text, total, has_next)
+            if fingerprint != previous:
+                previous, stable_since = fingerprint, time.monotonic()
+            elif (time.monotonic() - stable_since >= .8 and time.monotonic() - start >= 2):
+                return state
+        else:
+            previous = None
+        time.sleep(min(POLL_SECONDS, max(0, page.end - time.monotonic())))
+    return saw_cards or ('timeout', [], '', None, None)
+
+
+def _attempt(browser, url, wanted, start, deadline, visible):
+    """Return (result, navigated); only try another installed browser on startup failure."""
+    label = Path(browser).name
+    proc = None
+    navigated = False
+    with tempfile.TemporaryDirectory(prefix='fsd-everand-public-', ignore_cleanup_errors=True) as td:
+        profile = Path(td) / 'profile'
+        try:
+            flags = ({'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) |
+                       (0 if visible else getattr(subprocess, 'CREATE_NO_WINDOW', 0))} if os.name == 'nt'
+                     else {'start_new_session': True})
+            proc = subprocess.Popen(_browser_args(browser, profile, visible),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, **flags)
+            ws_url = None
+            startup = min(deadline, time.monotonic() + 8)
+            while time.monotonic() < startup and proc.poll() is None:
+                port = _port_from_profile(profile)
+                if port:
+                    try:
+                        ws_url = _local_page_socket(port, min(.7, max(.05, startup - time.monotonic())))
+                    except (OSError, http.client.HTTPException, ValueError, TypeError):
+                        pass
+                    if ws_url:
+                        break
+                time.sleep(min(.15, max(0, startup - time.monotonic())))
+            if not ws_url:
+                return _result('browser-error', start, 'Browser did not expose its isolated local page.', label), False
+            # proxy=None and verified ws://127.0.0.1 URL ensure debugging
+            # commands never travel over external proxies. No Origin is set;
+            # no --remote-allow-origins, stealth or sandbox disabling required.
+            with connect(ws_url, proxy=None, compression=None, max_size=MAX_WIRE_BYTES,
+                         open_timeout=min(2, max(.05, deadline - time.monotonic())),
+                         close_timeout=.2, ping_interval=None) as ws:
+                page = _PageCDP(ws, deadline)
+                try:
+                    page.document_url = wanted
+                    # A passive event listener records only the exact public
+                    # document status code. No request headers or responses
+                    # of other resources are retained or inspected.
+                    try:
+                        page.command('Network.enable', seconds=1)
+                    except (TimeoutError, _CDPError):
+                        pass
+                    navigated = True
+                    try:
+                        nav = page.command('Page.navigate', {'url': url}, seconds=8)
+                        if isinstance(nav, dict) and nav.get('errorText') and nav['errorText'] != 'net::ERR_ABORTED':
+                            denied = page.http_status in {401, 403, 429}
+                            return _result('challenge' if denied else 'browser-error', start,
+                                           'Public search access was denied; stopped without bypass.' if denied else
+                                           'Public search navigation did not load.', label, http_status=page.http_status), True
+                    except TimeoutError:
+                        # Page.navigate may wait for its network commit; it is
+                        # safe to read the public DOM after the pending reply.
+                        pass
+                    status, cards, pagination, total, has_next = _wait_for_results(page, wanted, time.monotonic())
+                    # A denied/rate-limited document without visible cards
+                    # is an access challenge, not a missing name or retry cue.
+                    if status == 'timeout' and page.http_status in {401, 403, 429}:
+                        status = 'challenge'
+                    detail = {
+                        'success': 'Rendered public catalogue result cards.',
+                        'empty': 'Public page explicitly reported no results.',
+                        'challenge': 'Public page displayed an access or sign-in challenge; stopped without bypass.',
+                        'timeout': 'Public page did not expose readable result cards before the time limit.',
+                    }[status]
+                    return _result(status, start, detail, label, cards, pagination, total, has_next, page.http_status), True
+                finally:
+                    # Graceful close normally shuts down the full isolated
+                    # browser tree. Final process cleanup is still mandatory.
+                    try:
+                        if deadline - time.monotonic() > .15:
+                            page.command('Browser.close', seconds=.3)
+                    except (WebSocketException, OSError, _CDPError, ValueError, TypeError):
+                        pass
+        except (OSError, subprocess.SubprocessError, WebSocketException, _CDPError, ValueError, TypeError):
+            return _result('browser-error', start, 'Installed browser could not finish the public search.', label), navigated
+        finally:
+            if proc is not None:
+                _stop_browser(proc)
+
+
+def render_public_catalogue(url, visible=False):
+    """Render one page of anonymous public search results, with bounded diagnostics.
+
+    Default is no visible windows. Explicit opt-in may display one ordinary
+    temporary window; it does not reuse the user's profile, sign in, submit any
+    challenge or change access rules. Never infer availability from a timeout.
+    """
+    start = time.monotonic()
+    try:
+        wanted = _url_parts(url)
+    except ValueError:
+        return _result('invalid-url', start, 'Only a public Everand podcast search page is allowed.')
+    if type(visible) is not bool:
+        return _result('invalid-url', start, 'Invalid rendering mode.')
+    if not _BROWSER_SLOTS.acquire(blocking=False):
+        return _result('browser-error', start, 'Public search browser is busy. Try again.')
+    try:
+        paths = _browser_paths()
+        if not paths:
+            return _result('no-browser', start, 'No installed Chromium, Chrome or Edge browser was found.')
+        deadline = start + BROWSER_SECONDS
+        last = None
+        for browser in paths:
+            if time.monotonic() >= deadline - 1:
+                break
+            try:
+                last, navigated = _attempt(browser, url, wanted, start, deadline, visible)
+            except (OSError, subprocess.SubprocessError):
+                # A temporary-profile / launch failure cannot be evidence of
+                # a successful search or of an empty catalogue.
+                last = _result('browser-error', start, 'Could not initialize an isolated browser profile.', Path(browser).name)
+                navigated = False
+            if navigated or last['status'] != 'browser-error':
+                last['elapsedSeconds'] = round(time.monotonic() - start, 3)
+                last['pageUrl'] = url
+                return last
+        if last is not None:
+            last['elapsedSeconds'] = round(time.monotonic() - start, 3)
+            last['pageUrl'] = url
+            return last
+        return _result('timeout', start, 'Public search browser could not be started before the time limit.')
+    finally:
+        _BROWSER_SLOTS.release()

@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "observed_utc": "2026-12-27T18:45:00Z/2026-12-27T18:52:00Z",
+  "observations": "Live ordinary cloud Chrome browser UI; no sign-in initiated, no account token, network/private API or player media source inspection. Public page controls and rendered semantic DOM only; selected samples, not exhaustive catalogue coverage.",
+  "search": [
+    {
+      "query": "Science Vs",
+      "page": 1,
+      "url": "https://www.everand.com/search?query=Science+Vs&content_type=podcasts&page=1",
+      "action": "direct public search navigation followed by live UI result inspection",
+      "heading": "1 - 40 of 17,909 results for \"Science Vs\"",
+      "rendered_cards": 40,
+      "sample": [
+        {
+          "title": "Science Vs",
+          "url": "https://www.everand.com/podcast-show/414113474/Science-Vs",
+          "badge": "UNLIMITED",
+          "visible_episode_count": 181
+        },
+        {
+          "title": "The Science of Gratitude & How to Build a Gratitude Practice: In this episode, I discuss the science of gratitude, which has been shown in peer-reviewed studies to have tremendous positive effects on mental and physical health. I explain, however, that most commonly used gratitude practices are ineffective (such...",
+          "url": "https://www.everand.com/podcast/541524433/The-Science-of-Gratitude-How-to-Build-a-Gratitude-Practice-Episode-47",
+          "badge": "UNLIMITED"
+        }
+      ]
+    },
+    {
+      "query": "Science Vs",
+      "page": 2,
+      "url": "https://www.everand.com/search?query=Science+Vs&content_type=podcasts&page=2",
+      "action": "clicked actual pagination button 2; verified changed URL, range and cards after rendering",
+      "heading": "41 - 80 of 17,909 results for \"Science Vs\"",
+      "rendered_cards": 40,
+      "sample": [
+        {
+          "title": "Ketamine: How Special is Special K?",
+          "url": "https://www.everand.com/podcast/641168206/Ketamine-How-Special-is-Special-K"
+        },
+        {
+          "title": "Autism: The Real Reason It’s Going Up",
+          "url": "https://www.everand.com/podcast/878056023/Autism-The-Real-Reason-It-s-Going-Up"
+        }
+      ],
+      "notes": "Public search returns semantic matches which need not contain the literal name; a local literal-title filter would incorrectly remove these observed listings."
+    },
+    {
+      "query": "The History of Rome",
+      "page": 1,
+      "url": "https://www.everand.com/search?query=The+History+of+Rome&content_type=podcasts&page=1",
+      "action": "submitted name via live search box and selected actual Podcasts filter",
+      "heading": "1 - 40 of 6,301 results for \"The History of Rome\"",
+      "rendered_cards": 40,
+      "sample": [
+        {
+          "title": "The History of Rome",
+          "url": "https://www.everand.com/podcast-show/414110097/The-History-of-Rome",
+          "visible_episode_count": 193,
+          "rank": 1
+        },
+        {
+          "title": "001- In the Beginning",
+          "url": "https://www.everand.com/podcast/418268471/001-In-the-Beginning-Welcome-to-The-History-of-Rome-a-weekly-series-tracing-the-rise-and-fall-of-the-Roman-Empire-Today-we-will-hear-the-mythical",
+          "rank": 2
+        }
+      ]
+    },
+    {
+      "query": "001 In the Beginning",
+      "page": 1,
+      "url": "https://www.everand.com/search?query=001+In+the+Beginning&content_type=podcasts&page=1",
+      "action": "submitted episode title via actual search box and selected Podcasts filter",
+      "heading": "1 - 40 of 166 results for \"001 In the Beginning\"",
+      "rendered_cards": 40,
+      "sample": [
+        {
+          "title": "001- In the Beginning",
+          "url": "https://www.everand.com/podcast/418268471/001-In-the-Beginning-Welcome-to-The-History-of-Rome-a-weekly-series-tracing-the-rise-and-fall-of-the-Roman-Empire-Today-we-will-hear-the-mythical",
+          "rank": 1
+        }
+      ]
+    }
+  ],
+  "rendered_dom": {
+    "card_selector": "article[data-e2e=\"cell\"]",
+    "primary_link_selector": "article[data-e2e=\"cell\"] > a[href]",
+    "visible_title_selector": "p[data-e2e=\"title\"]",
+    "byline_selector": "a[data-e2e=\"author\"]",
+    "byline_note": "Observed episode byline links to /search/podcast-series/<ID> with no reliable visible publisher string. Do not use as evidence of publisher or show identity.",
+    "pagination_container": "nav[aria-label=\"Pagination\"]",
+    "next_button": "nav[aria-label=\"Pagination\"] button[aria-label=\"next\"]",
+    "previous_button": "nav[aria-label=\"Pagination\"] button[aria-label=\"previous\"]",
+    "pagination_number_markup": "<button data-e2e=\"text-button\" class=\"wrapper__text_button Pagination-module_pageLink__B8d7R\" type=\"button\">2</button>",
+    "selected_page_note": "Page 2 button gains Pagination-module_selected__5UfQe, but class hashes may change. Verify URL and visible result range instead.",
+    "pagination_range_pattern": "1 - 40 of 17,909 results for \"Science Vs\"",
+    "search_filter_behavior": "Submitting new name resets to Everything; clicking actual Podcasts UI filter yields content_type=podcasts and page=1.",
+    "language_filter": "English checkbox checked by default; menu-specific Clear all sets ct_lang=0&filters={\"language\":[\"0\"]}, removing language restriction; observed broader matching.",
+    "title_note": "Some visible episode card titles include truncated description text, not exact title. On selection compare verified episode detail H1 and corroborated publisher RSS; do not silently strip arbitrary punctuation or infer identity from URL slug.",
+    "free_badge_note": "UNLIMITED in cards does not independently prove anonymous listening or public download availability."
+  },
+  "public_episode_detail": {
+    "url": "https://www.everand.com/podcast/418268471/001-In-the-Beginning-Welcome-to-The-History-of-Rome-a-weekly-series-tracing-the-rise-and-fall-of-the-Roman-Empire-Today-we-will-hear-the-mythical",
+    "h1": "001- In the Beginning",
+    "show_title": "The History of Rome",
+    "show_url": "https://www.everand.com/podcast-show/414110097/The-History-of-Rome",
+    "release_date_displayed": "Jul 28, 2007",
+    "format": "Podcast episode",
+    "explicit_public_listening_statement": "Podcasts are free to enjoy without a subscription.",
+    "listen_url": "https://www.everand.com/listen/podcast/418268471",
+    "observed_public_playback": {
+      "action": "Clicked site Start listening, opened public player tab, clicked Play, observed button changed to Pause and elapsed 00:04 / remaining -11:43, then paused playback.",
+      "login_requested": false,
+      "media_endpoint_inspected": false,
+      "download_verified": false
+    },
+    "note": "This establishes anonymous listening for this episode, not permission or technical access to download from the site. Use separately verified publisher RSS enclosures for downloads."
+  },
+  "robots": {
+    "url": "https://www.everand.com/robots.txt",
+    "observed_http_status": 200,
+    "observed_utc": "2026-12-27T18:48:53Z",
+    "relevant_rules": [
+      "User-agent: *",
+      "Disallow: /podcast",
+      "Disallow: /search/podcast-series/",
+      "Disallow: /search?"
+    ],
+    "podcast_sitemap_declared": false,
+    "notes": "Declared sitemaps are for audiobooks, books, series, categories, topics, users and blog, not podcast catalogue. Do not implement background scraping or mass indexing. Ordinary user-directed browsing of public search pages is different from an unattended crawler. No universal catalogue completeness can be established."
+  },
+  "language_coverage": {
+    "actual_control": [
+      "English button",
+      "menuitemcheckbox English [checked]",
+      "menu Clear all"
+    ],
+    "supported_Languages_note": "Observed a menu with English checked by default, and unselected alternatives including Arabic, Spanish, Portuguese, German, French, Russian, Chinese and others.",
+    "all_language_action": "Clicking the language menu-specific Clear all immediately closed the menu and reset the button to Language, with no selection. No Apply action needed. A freshly submitted query resets default English unless the explicit all-language parameters are maintained.",
+    "all_language_params": {
+      "ct_lang": "0",
+      "filters": "{\"language\":[\"0\"]}"
+    },
+    "english_filter_result": "1 - 40 of 166 results for \"001 In the Beginning\"",
+    "all_language_filter_result": "1 - 40 of 167 results for \"001 In the Beginning\"",
+    "all_language_url": "https://www.everand.com/search?query=001+In+the+Beginning&content_type=podcasts&ct_lang=0&filters=%7B%22language%22%3A%5B%220%22%5D%7D",
+    "arabic_search": {
+      "query": "بودكاست فنجان",
+      "default_english_status": "No results for “بودكاست فنجان” after live name submission (Everything)",
+      "all_language_podcast_url": "https://www.everand.com/search?query=%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA+%D9%81%D9%86%D8%AC%D8%A7%D9%86&ct_lang=0&filters=%7B%22language%22%3A%5B%220%22%5D%7D&content_type=podcasts&page=1",
+      "all_language_podcast_result": "1 - 30 of 30 results for \"بودكاست فنجان\"",
+      "rendered_cards": 30,
+      "samples": [
+        {
+          "title": "Roman Space Telescope Dr. McEnery | تلسكوب رومان مع د.مكنري",
+          "url": "https://www.everand.com/podcast/1079584654/Roman-Space-Telescope-Dr-McEnery-%D8%AA%D9%84%D8%B3%D9%83%D9%88%D8%A8-%D8%B1%D9%88%D9%85%D8%A7%D9%86-%D9%85%D8%B9-%D8%AF-%D9%85%D9%83%D9%86%D8%B1%D9%8A"
+        },
+        {
+          "title": "سماء لاتُرى مع د. جوسلين بيل برنيل | The Invisible Sky with dr.Jocelyn bell Burnell",
+          "url": "https://www.everand.com/podcast/1003246791/%D8%B3%D9%85%D8%A7%D8%A1-%D9%84%D8%A7%D8%AA%D9%8F%D8%B1%D9%89-%D9%85%D8%B9-%D8%AF-%D8%AC%D9%88%D8%B3%D9%84%D9%8A%D9%86-%D8%A8%D9%8A%D9%84-%D8%A8%D8%B1%D9%86%D9%8A%D9%84-The-Invisible-Sky-with-dr-Jocelyn-bell-Burnell"
+        },
+        {
+          "title": "دوامة الزمكان | مع لانا العباسي",
+          "url": "https://www.everand.com/podcast/1086997470/%D8%AF%D9%88%D8%A7%D9%85%D8%A9-%D8%A7%D9%84%D8%B2%D9%85%D9%83%D8%A7%D9%86-%D9%85%D8%B9-%D9%84%D8%A7%D9%86%D8%A7-%D8%A7%D9%84%D8%B9%D8%A8%D8%A7%D8%B3%D9%8A"
+        }
+      ],
+      "notes": "Search results include related and multilingual titles; exact show identity of فنجان not established. Some displayed search titles contain literal text that resembles HTML snippets; render titles as plain text, never as HTML. No login."
+    }
+  }
+}

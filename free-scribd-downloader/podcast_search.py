@@ -6,17 +6,10 @@ resolved against its publisher RSS. Never request directory preview/media URLs.
 """
 from __future__ import annotations
 
-import os
 import re
-import signal
-import subprocess
-import sys
-import tempfile
-import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
-from pathlib import Path
 from urllib.parse import urlencode, urlsplit, urljoin
 
 from documents import checked_url, fetch, Unavailable, TemporaryFailure
@@ -25,14 +18,15 @@ from everand_discovery import (apple_rows, apple_candidates, normal, parsed_date
 from podcasts import MUSIC_TITLE, public_podcast_url, read_feed, list_feed
 
 
-MAX_RESULTS = 30
+MAX_RESULTS = 30  # page size for the bounded public directory only
+MAX_CATALOGUE_PAGE = 1000
+SOURCES = ('auto', 'everand', 'directory')
 PROVIDER = 'Apple Podcasts'
 QUERY_ERROR = 'Enter a podcast or episode name (2–200 characters), not a URL.'
 KINDS = ('all', 'show', 'episode')
 SOURCE_HOSTS = {'podcasts.apple.com', 'itunes.apple.com'}
 EVERAND = 'Everand'
 MAX_DOM_BYTES = 8 * 1024 * 1024
-BROWSER_SECONDS = 20
 _DEFAULT_RENDERER = object()
 
 
@@ -193,105 +187,17 @@ def _ranked(rows, kind, query):
                   key=lambda r: -_score(query, r))
 
 
-def everand_search_url(query):
+def everand_search_url(query, page=1):
+    if type(page) is not int or not 1 <= page <= MAX_CATALOGUE_PAGE:
+        raise ValueError('Choose a search page from 1 to 1000.')
     return 'https://www.everand.com/search?' + urlencode({
-        'query': _query(query), 'content_type': 'podcasts', 'page': 1})
+        'query': _query(query), 'ct_lang': 0, 'filters': '{"language":["0"]}',
+        'content_type': 'podcasts', 'page': page})
 
 
-def _browser_path():
-    # Use fixed standard system installations, not arbitrary files from a page,
-    # user profile or downloaded browser bundle. No browser is installed here.
-    if os.name == 'nt':
-        roots = [os.environ.get(key) for key in ('ProgramFiles(x86)', 'ProgramFiles', 'ProgramW6432')]
-        paths = [Path(root) / relative for root in roots if root
-                 for relative in ('Microsoft/Edge/Application/msedge.exe',
-                                  'Google/Chrome/Application/chrome.exe')]
-        if os.environ.get('LOCALAPPDATA'):
-            paths.append(Path(os.environ['LOCALAPPDATA']) / 'Google/Chrome/Application/chrome.exe')
-    elif sys.platform == 'darwin':
-        paths = [Path('/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'),
-                 Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')]
-    else:
-        paths = [Path(v) for v in ('/usr/bin/google-chrome', '/usr/bin/microsoft-edge',
-                                   '/usr/bin/chromium', '/usr/bin/chromium-browser')]
-    return next((str(p) for p in paths if p.is_file()), None)
-
-
-def _stop_owned_browser(proc):
-    # Own only the process/group we started. Never kill browser names or use a
-    # pre-existing user profile. The normal --dump-dom process exits itself.
-    try:
-        if os.name == 'nt':
-            if proc.poll() is None:
-                subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               timeout=2, check=False, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        else:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-    except (OSError, subprocess.SubprocessError):
-        pass
-    finally:
-        if proc.poll() is None:
-            try: proc.kill()
-            except OSError: pass
-        try: proc.wait(timeout=2)
-        except (OSError, subprocess.SubprocessError): pass
-
-
-def render_everand_search(url):
-    """Return ordinary browser-rendered public search DOM, or None.
-
-    This is only a publicly visible search UI navigation. Browser scripts are
-    handled by the ordinary installed browser; this code never inspects/
-    discovers a private API or extracts hidden page data. Isolated temporary
-    profile, no login, sandbox remains enabled, bounded time and output.
-    """
-    from urllib.parse import parse_qs
-    try:
-        p = urlsplit(checked_url(url))
-        q = parse_qs(p.query)
-        if (p.hostname != 'www.everand.com' or p.path != '/search'
-                or q.get('content_type') != ['podcasts'] or q.get('page') != ['1']
-                or len(q.get('query', [])) != 1 or everand_search_url(q['query'][0]) != url):
-            return None
-    except (TypeError, ValueError):
-        return None
-    browser = _browser_path()
-    if not browser:
-        return None
-    try:
-        with tempfile.TemporaryDirectory(prefix='fsd-catalogue-', ignore_cleanup_errors=True) as td:
-            profile = str(Path(td) / 'profile')
-            # Standard headless modes only, no --no-sandbox, stealth flags,
-            # saved cookies, passwords or use of the user's normal profile.
-            argv = [browser, '--headless', '--disable-gpu', '--no-first-run',
-                    '--no-default-browser-check', '--disable-extensions', '--disable-sync',
-                    '--disable-background-networking', '--window-size=1280,900',
-                    '--user-data-dir=' + profile, '--dump-dom', '--virtual-time-budget=12000',
-                    url]
-            flags = ({'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) |
-                       getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt'
-                     else {'start_new_session': True})
-            with tempfile.TemporaryFile() as output:
-                proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=output,
-                                        stderr=subprocess.DEVNULL, **flags)
-                deadline = time.monotonic() + BROWSER_SECONDS
-                try:
-                    while proc.poll() is None:
-                        if time.monotonic() >= deadline or os.fstat(output.fileno()).st_size > MAX_DOM_BYTES:
-                            return None
-                        time.sleep(.1)
-                    if proc.returncode != 0 or os.fstat(output.fileno()).st_size > MAX_DOM_BYTES:
-                        return None
-                    output.seek(0)
-                    return output.read(MAX_DOM_BYTES + 1)
-                finally:
-                    _stop_owned_browser(proc)
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
+def render_everand_search(url, visible=False):
+    from catalogue_browser import render_public_catalogue
+    return render_public_catalogue(url, visible=visible)
 
 
 class _CatalogueCards(HTMLParser):
@@ -378,8 +284,8 @@ def parse_everand_cards(payload, query, kind):
              'publisher': '', 'date': '', 'sourceUrl': url, 'provider': EVERAND,
              'everandVerified': True, 'everandListed': True,
              'catalogueStatus': 'public-listing-observed'}
-        if not _score(query, r):
-            continue
+        # Public search engine already ranked this page; do not discard episode
+        # results merely because their parent show is not visible in the card.
         if id_key in found and normal(found[id_key]['title']) != normal(title):
             conflicted.add(id_key)
         else:
@@ -407,74 +313,128 @@ def _merge_catalogue(catalogue, directory):
     return records + [r for i, r in enumerate(directory) if i not in used]
 
 
-def search_podcasts(query, kind='all', transport=fetch, *, catalogue_renderer=_DEFAULT_RENDERER):
-    """Search public Everand catalogue when renderable, plus public directory.
+def search_podcasts(query, kind='all', transport=fetch, *, catalogue_renderer=_DEFAULT_RENDERER,
+                    page=1, source='auto', visible=False):
+    """One public Everand page or one page of independent directory candidates.
 
-    Normal runtime uses an installed standard browser if available. Tests with
-    an injected HTTP transport don't launch a real browser unless explicitly
-    opted in via catalogue_renderer. The public directory remains available
-    when Everand's client-rendered page cannot be rendered.
+    Catalogue pages are deliberately neither crawled nor reconstructed. A
+    site-reported total is not a count of freely downloadable audio files.
     """
     query = _query(query)
     if kind not in KINDS:
         raise ValueError('Choose all, show, or episode search.')
+    if source not in SOURCES:
+        raise ValueError('Choose auto, Everand, or public directory search.')
+    if type(visible) is not bool:
+        raise ValueError('Visible browser option must be true or false.')
+    url = everand_search_url(query, page)
     kinds = ('show', 'episode') if kind == 'all' else (kind,)
-    page = everand_search_url(query)
     if catalogue_renderer is _DEFAULT_RENDERER:
-        catalogue_renderer = render_everand_search if transport is fetch else None
-    groups = {}
-    warnings = []
-    catalogue = []
-    status = 'not-requested'
+        if transport is fetch or source == 'everand':
+            catalogue_renderer = lambda u: render_everand_search(u, visible=visible)
+        else:
+            catalogue_renderer = None
+    attempt = source != 'directory' and catalogue_renderer is not None
+    # First-page supplemental directory candidates are always useful in Auto.
+    # On later pages keep direct-search paging separate from directory paging.
+    query_directory = source == 'directory' or (source == 'auto' and (page == 1 or not attempt))
+    groups, warnings, catalogue = {}, [], []
+    status, detail, diag = 'not-requested', '', {}
+    all_cards = []
 
     def directory(label):
-        return _ranked(apple_rows(query, transport, entity='podcast' if label == 'show' else 'podcastEpisode'),
-                       label, query)
-    # Ordinary browser render and bounded public directory requests can overlap.
-    with ThreadPoolExecutor(max_workers=len(kinds) + bool(catalogue_renderer)) as pool:
-        browser_future = pool.submit(catalogue_renderer, page) if catalogue_renderer else None
+        return _ranked(apple_rows(query, transport, entity='podcast' if label == 'show' else 'podcastEpisode',
+                                  limit=200), label, query)
+
+    def directories(pool):
         jobs = {label: pool.submit(directory, label) for label in kinds}
         for label, future in jobs.items():
             try:
                 groups[label] = future.result()
             except (Unavailable, TemporaryFailure, ValueError, TypeError):
                 warnings.append(f'{label.capitalize()} directory search was unavailable.')
-        if browser_future is not None:
+
+    with ThreadPoolExecutor(max_workers=len(kinds) + int(attempt)) as pool:
+        future = pool.submit(catalogue_renderer, url) if attempt else None
+        if query_directory:
+            directories(pool)
+        if future is not None:
             try:
-                catalogue = parse_everand_cards(browser_future.result(), query, kind)
-            except (OSError, TemporaryFailure, Unavailable, ValueError, TypeError):
-                catalogue = []
-            status = 'public-listings-observed' if catalogue else 'unavailable'
-            if not catalogue:
-                warnings.append('Everand public search results could not be rendered. Public publisher directory candidates are shown.')
-
-    if not groups and not catalogue:
+                raw = future.result()
+                # Accept bytes as the test/legacy renderer contract.
+                diag = raw if isinstance(raw, dict) else {'html': raw, 'status': 'success'}
+                raw_status = diag.get('status')
+                if raw_status == 'success':
+                    all_cards = parse_everand_cards(diag.get('html'), query, 'all')
+                    catalogue = [r for r in all_cards if kind in ('all', r['kind'])]
+                    status = 'public-listings-observed' if all_cards else 'unavailable'
+                    detail = 'success' if all_cards else 'unrecognized-results'
+                elif raw_status == 'empty':
+                    status, detail = 'empty', 'empty'
+                else:
+                    status, detail = 'unavailable', str(raw_status or 'unknown')[:60]
+            except (OSError, TemporaryFailure, Unavailable, ValueError, TypeError, RuntimeError):
+                status, detail = 'unavailable', 'browser-error'
+            if status == 'unavailable':
+                warnings.append('Everand public catalogue was not available (' + detail + ').')
+                if source == 'auto' and not query_directory:
+                    directories(pool)
+                if source == 'auto':
+                    warnings.append('Public directory candidates may be shown; Everand membership is unverified.')
+            elif status == 'public-listings-observed' and not catalogue:
+                warnings.append('No results of the requested kind on this public page. Other pages may contain matches.')
+    if source == 'everand' and not attempt:
+        status, detail = 'unavailable', 'no-browser'
+        warnings.append('Everand public search browser is unavailable.')
+    if not groups and not attempt and source != 'everand':
         raise TemporaryFailure('No public podcast directory was available. Try again later.')
-    if kind == 'all' and len(groups) == 2:
-        shows, episodes = groups['show'], groups['episode']
-        half = MAX_RESULTS // 2
-        shows_n = min(len(shows), MAX_RESULTS - min(len(episodes), half))
-        episodes_n = MAX_RESULTS - shows_n
-        chosen = shows[:shows_n] + episodes[:episodes_n]
-    else:
-        chosen = next(iter(groups.values()), [])[:MAX_RESULTS]
-    chosen = _merge_catalogue(catalogue, chosen)
-    # Actual Everand public results come first as a tie-breaker; keep useful
-    # exact-title publisher candidates visible even with a large catalogue page.
-    chosen.sort(key=lambda r: (-_score(query, r), not r.get('everandListed', False)))
-    if kind == 'all':
-        shows = [r for r in chosen if r['kind'] == 'show']
-        episodes = [r for r in chosen if r['kind'] == 'episode']
-        if len(chosen) > MAX_RESULTS:
-            shows_n = min(len(shows), MAX_RESULTS - min(len(episodes), MAX_RESULTS // 2))
-            chosen = shows[:shows_n] + episodes[:MAX_RESULTS - shows_n]
-            chosen.sort(key=lambda r: (-_score(query, r), not r.get('everandListed', False)))
-    chosen = chosen[:MAX_RESULTS]
-    return {'query': query, 'kind': kind, 'results': chosen,
-            'partial': bool(warnings), 'warnings': warnings,
-            'provider': PROVIDER if not catalogue else 'Everand / Apple Podcasts',
-            'everandVerified': False, 'everandSearchUrl': page, 'everandSearchStatus': status}
+    if not groups and source == 'directory':
+        raise TemporaryFailure('No public podcast directory was available. Try again later.')
 
+    # Retain all observed catalogue items in their public-page order. Never
+    # truncate a 40-result site page at the old 30-result directory cap.
+    directory_records = []
+    if groups:
+        if kind == 'all' and len(groups) == 2:
+            # Fair alternating sources, borrowing space if one kind runs out.
+            shows, episodes = groups['show'], groups['episode']
+            for i in range(max(len(shows), len(episodes))):
+                if i < len(shows): directory_records.append(shows[i])
+                if i < len(episodes): directory_records.append(episodes[i])
+        else:
+            directory_records = next(iter(groups.values()), [])
+    start = (page-1)*MAX_RESULTS
+    directory_page = directory_records[start:start+MAX_RESULTS]
+    chosen = _merge_catalogue(catalogue, directory_page)
+    if not catalogue:
+        chosen.sort(key=lambda r: -_score(query, r))
+    # Use visible total/next-link only, never fabricate total or free status.
+    reported = diag.get('reportedTotal')
+    total = reported if type(reported) is int and 0 <= reported <= 10**9 else None
+    observed_next = diag.get('hasNextPage')
+    if status == 'public-listings-observed':
+        has_next = observed_next is True
+        if observed_next is None:
+            has_next = len(all_cards) >= 40  # ordinary page full; next is a possibility
+        # A verified explicit next link has precedence over heuristic counts.
+    elif status == 'empty':
+        has_next = False
+    else:
+        has_next = len(directory_records) > start+MAX_RESULTS
+    if source == 'directory':
+        has_next = len(directory_records) > start+MAX_RESULTS
+    has_next = bool(has_next and page < MAX_CATALOGUE_PAGE)
+    result = {'query': query, 'kind': kind, 'source': source, 'page': page,
+              'hasPrevious': page > 1, 'hasNext': has_next,
+              'results': chosen, 'partial': bool(warnings), 'warnings': warnings,
+              'provider': 'Everand / Apple Podcasts' if catalogue and directory_page else EVERAND if catalogue else PROVIDER,
+              'everandVerified': False, 'everandSearchUrl': url, 'everandSearchStatus': status,
+              'catalogueStatus': detail or status, 'catalogueDetail': _text(diag.get('detail'), 250),
+              'cataloguePublicCards': len(all_cards), 'directoryResultCount': len(directory_records),
+              'cataloguePaginationText': _text(diag.get('paginationText'), 250)}
+    if total is not None:
+        result['catalogueTotal'] = total
+    return result
 
 def _resolve_catalogue(record, transport):
     title = _text(record.get('title'), 500)

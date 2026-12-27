@@ -30,8 +30,8 @@ TESTS=[
      'everandCatalogueOracle':'https://www.everand.com/podcast/1109980220/The-Santa-Suit-update'},
 ]
 
-def tracked_search(query,kind='all'):
-    return search_podcasts(query,kind,transport=observed,catalogue_renderer=render_everand_search)
+def tracked_search(query,kind='all',**kwargs):
+    return search_podcasts(query,kind,transport=observed,catalogue_renderer=render_everand_search,**kwargs)
 def tracked_preview(record):
     return resolve_search_result(record,transport=observed)
 def tracked_acquire(spec,check,progress,rate=0):

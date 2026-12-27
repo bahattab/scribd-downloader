@@ -1,3 +1,10 @@
+# 0.6.9
+
+- Replace premature headless DOM dump with real-time, bounded anonymous browser rendering of public search cards; separate empty catalogue, inaccessible browser, and independently listed directory candidates.
+- Search across the observed public all-language filter, preserve every visible podcast card in the page, and support direct pagination and page jump (1–1,000); no unattended catalogue crawling.
+- Add explicit catalogue-only and directory-only modes plus opt-in visible anonymous browser. Keep current publisher RSS, permission and identity checks before download; catalogue listing does not establish free downloadable audio.
+- Expand the bounded independent public directory to up to 200 metadata rows per kind and paginate candidates; retain the earlier URL and bulk queue workflow.
+
 # 0.6.8
 
 - Search public podcast names directly (shows, episodes, or both), with no URL entry.
