@@ -1,5 +1,8 @@
 # 0.6.14
 
+- Ordered direct public PNG/JPEG image-page acquisition and image-only PDF merge (1–500 links), optional expected count, all-or-nothing requested pages, per-page progress, native clipboard review, no restricted source capture.
+- Public Link Companion 1.1.0: supported document/presentation/podcast reference handoff and visible explicit external file links; no viewer or hidden session data. Additional Scribd presentation and explicit external SlideShare file routing.
+
 - Editable category combobox in Add, Edit, and bulk category dialog, with visible disclosure, text filtering, arrow/Enter/Escape keyboard controls and Arabic/RTL support.
 - Remember up to 200 successfully used category names locally, even after deleting transfers; include all currently used categories as well. Save changes atomically and retain existing queue semantics.
 - Require installed GUI category creation, mouse/keyboard selection, bulk reassignment and history persistence smoke test before publication.

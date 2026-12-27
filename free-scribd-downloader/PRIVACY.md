@@ -3,7 +3,7 @@ The app runs locally, binds only to loopback, and does not send analytics or req
 
 In explicit official-discovery mode, the engine sends the supplied public Scribd document URL to Scribd and publication identifiers or title search terms to public bibliographic providers (arXiv, DOI/PLOS, Crossref, Library of Congress, Europe PMC). No Scribd credentials, uploaded local document content, tokens, or file list are sent to these catalogs. An unavailable or ambiguous source is not silently replaced.
 
-Podcast mode fetches the selected public RSS feed and its explicitly declared MP3 enclosure URLs. The publisher/media host can observe the connection and IP address; no Everand account, player or credentials are used. The preview stays in memory for 15 minutes; selected source metadata is stored locally in the queue. Images-to-PDF converts locally and uses no network or OCR.
+Podcast mode fetches the selected public RSS feed and its explicitly declared MP3 enclosure URLs. The publisher/media host can observe the connection and IP address; no Everand account, player or credentials are used. The preview stays in memory for 15 minutes; selected source metadata is stored locally in the queue. Local Images-to-PDF converts without network or OCR. Public image-link mode separately fetches the specified authorized publisher PNG/JPEG over anonymous HTTPS and stores its submitted links in job history. No viewer capture or hidden assets are used.
 
 Automatic Everand discovery connects to public Everand pages, Apple’s public podcast search directory and the discovered publisher feed. The public show/episode title, or public URL title hint when page metadata is missing, is used as a search term. No logged-in session, credentials, player or subscriber-only service is used. A complete-archive action queues explicitly published eligible enclosures only.
 
@@ -21,3 +21,6 @@ When the user opens Add Links, the Windows engine reads the current text clipboa
 
 ## Category history (0.6.14)
 Up to 200 successfully used category names are stored locally with queue settings for re-use, even when no transfer currently uses them. Unsaved names and dropdown search text are not retained separately.
+
+## Public Link Companion (0.6.14)
+The optional extension adds clipboardWrite only to transfer public references or user-selected visible explicit external download links, after a click. It does not read the clipboard, request broad site access or extract hidden content. The native desktop monitor opens review, never auto-submits.

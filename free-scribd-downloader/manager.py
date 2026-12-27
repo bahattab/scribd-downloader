@@ -10,6 +10,7 @@ from discovery import DiscoveryUnavailable
 from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES, norm as podcast_norm
 from podcast_search import search_podcasts, resolve_search_result
 from clipboard_links import public_input_url
+from remote_images import normalize_image_urls, acquire_image_pdf
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -258,6 +259,24 @@ class TransferManager:
                     del self.jobs[start:];self.logs=old_logs;self.settings=old_settings
                     raise
         return {'ids':[j['id'] for j in staged],'duplicates':duplicates}
+    def add_image_urls(self,urls,title,folder,authorized,paused=False,expected=None):
+        if authorized is not True:raise ValueError('Confirm that you own or have permission to use these images.')
+        if type(paused) is not bool:raise ValueError('Invalid paused state.')
+        pages=normalize_image_urls(urls,expected)
+        if not isinstance(title,str) or not title.strip() or len(title)>110:raise ValueError('Enter a valid non-empty file title.')
+        with self.lock:
+            dest=existing_folder(folder or self.settings['folder'])
+            if any(j['sourceType']=='imageurls' and j.get('imageUrls')==pages and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):
+                return {'ids':[],'duplicates':1}
+            if len(self.jobs)>=MAX_QUEUE_HISTORY:raise ValueError('Queue history capacity is 20,000; remove old records.')
+            id=uuid.uuid4().hex
+            job={'id':id,'source':pages[0],'sourceType':'imageurls','imageUrls':pages,'expectedPages':len(pages),'title':safe_name(title),'customTitle':True,'formats':['pdf'],'category':'Image pages','folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[],'formatErrors':{},'logs':[],'retryAt':0}
+            old_logs=self.logs;old_settings=self.settings
+            try:
+                self.jobs.append(job);self.logs=list(old_logs);self.log(job,'Added authorized public image pages: '+str(len(pages)));self.remember_folder(dest);self.remember_category('Image pages');self.save()
+            except BaseException:
+                self.jobs.pop();self.logs=old_logs;self.settings=old_settings;raise
+            return {'ids':[id],'duplicates':0}
     def edit_job(self,values):
         if not isinstance(values,dict) or not isinstance(values.get('id'),str) or set(values)-{'id','title','category','source','folder','formats','authorized'}:
             raise ValueError('Invalid transfer edit.')
@@ -283,7 +302,7 @@ class TransferManager:
                 job['folder']=existing_folder(values['folder'])
             if 'formats' in values and values['formats']!=job['formats']:
                 formats=values['formats']
-                allowed={'mp3'} if source_type=='podcast' else FORMATS
+                allowed={'mp3'} if source_type=='podcast' else {'pdf'} if source_type=='imageurls' else FORMATS
                 if not isinstance(formats,list) or not formats or any(not isinstance(f,str) or f not in allowed for f in formats):
                     raise ValueError('Choose valid output formats.')
                 job['formats']=list(dict.fromkeys(formats))
@@ -407,6 +426,11 @@ class TransferManager:
         try:
             if j['sourceType']=='local':
                 data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
+            elif j['sourceType']=='imageurls':
+                def image_progress(n,total,speed):
+                    update(status='Downloading',progress=round(85*n/total),speed=round(speed),message=f'Image pages validated: {n}/{total}.')
+                data=acquire_image_pdf(j['imageUrls'],check,image_progress,self.settings['rate']);kind='pdf';title=j['title']
+                with self.lock:self.log(j,'Verified and merged '+str(j['expectedPages'])+' ordered image pages');self.save()
             elif j['sourceType']=='podcast':
                 data,spec=acquire_episode(j['podcast'],check,progress,self.settings['rate'])
                 kind='mp3';title=safe_name(spec['title'])

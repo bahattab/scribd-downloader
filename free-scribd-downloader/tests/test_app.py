@@ -21,6 +21,20 @@ class DocumentsTests(unittest.TestCase):
             return fixture_pdf(),'application/pdf','example.pdf',url
         data,kind,title=acquire('https://www.scribd.com/document/123/test',lambda:None,lambda *x:None,transport=transport);self.assertEqual(kind,'pdf');self.assertEqual(title,'example')
         with self.assertRaises(Unavailable):acquire('https://www.scribd.com/document/123/test',lambda:None,lambda *x:None,transport=lambda url,*a:(b'<a href="/preview.pdf">Preview</a>','text/html',None,url))
+    def test_presentation_and_slideshare_explicit_external_mime(self):
+        self.assertEqual(checked_url('https://www.scribd.com/presentation/123/Example'),'https://www.scribd.com/presentation/123/Example')
+        source='https://www.slideshare.net/slideshow/example/123'
+        ext='https://publisher.org/download/abc'
+        def transport(url,*args):
+            if url==source:return b'<a type="application/pdf" href="https://publisher.org/download/abc">Download</a>','text/html',None,url
+            self.assertEqual(url,ext)
+            return fixture_pdf(),'application/pdf','original.pdf',url
+        self.assertEqual(acquire(source,lambda:None,lambda *a:None,transport=transport)[1],'pdf')
+        def blocked_transport(url,*args):
+            if url==source:return b'<a download href="https://publisher.org/document.pdf">Download</a>','text/html',None,url
+            return fixture_pdf(),'application/pdf','original.pdf','https://cdn.slideshare.net/preview.pdf'
+        with self.assertRaises(Unavailable):acquire(source,lambda:None,lambda *a:None,transport=blocked_transport)
+
     def test_localized_scribd_urls(self):
         self.assertEqual(checked_url('https://ar.scribd.com/document/123/test'),'https://ar.scribd.com/document/123/test')
         for path in ('/embeds/1/content.pdf','/preview/123/file.pdf','/login','/api/document/1.pdf'):

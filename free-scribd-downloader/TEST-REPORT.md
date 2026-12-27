@@ -1,5 +1,7 @@
 # 0.6.14 verification scope
 
+New image-page tests validate byte decoding, order, expected count, source and redirect boundaries, no incomplete output, actual public HTTPS PNG/JPEG on original project-owned fixtures, and installed image-dialog submission. They do not claim full Scribd/SlideShare file availability. The browser extension projection is tested against a synthetic public-anchor fixture, not a live platform download.
+
 In addition to the existing installed Windows and live-download checks, publication requires an installed GUI category combobox smoke test. It creates paused synthetic documents with English/Arabic categories, selects existing categories with mouse and keyboard, edits a category, changes both selected tasks in bulk, removes all tasks and restarts the engine to demonstrate history retention. No synthetic source is downloaded. Server unit tests verify validation, atomic rollback and persistence.
 
 # 0.6.13 verification scope

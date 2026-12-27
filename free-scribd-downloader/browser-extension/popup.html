@@ -3,6 +3,19 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Free Scribd Downloader</title><link rel="stylesheet" href="popup.css"></head>
 <body>
   <main>
+    <h1>إرسال الرّوابط العامّة</h1>
+    <p>افتح صفحة مستند أو عرض تقديميّ أو بودكاست. أرسل مرجع الصفحة إلى البرنامج للمراجعة، أو ابحث عن روابط ملفّات مُعلَنة للتنزيل.</p>
+    <div class="public-link-actions">
+      <button type="button" id="copyReference">إرسال رابط الصفحة</button>
+      <button type="button" id="scanPublicFiles">البحث عن ملفّات عامّة</button>
+    </div>
+    <div id="publicFileResults" hidden>
+      <div id="publicFileList"></div>
+      <button type="button" id="copySelectedFiles">إرسال الملفّات المُحدَّدة</button>
+    </div>
+    <p id="publicLinkStatus" role="status" aria-live="polite"></p>
+    <hr>
+
     <h1>إرسال نتائج البودكاست</h1>
     <p>افتح صفحة البحث العامّة في Everand دون تسجيل دخول. ألصِق رمز الاقتران الذي أنشأه البرنامج، ثمّ أرسل النتائج الظاهرة.</p>
     <form id="handoff">

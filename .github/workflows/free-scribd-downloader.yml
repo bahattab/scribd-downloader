@@ -61,6 +61,8 @@ jobs:
           }
       - name: Verify real public media single, bulk and local images (required)
         run: python tests/media_live.py --report qa/media-live.json
+      - name: Verify real public ordered PNG/JPEG PDF and missing page rejection (required)
+        run: python tests/remote_images_live.py --commit ${{ github.sha }} --report qa/remote-images-live.json
       - name: Verify uncatalogued Everand public RSS and complete-archive download (required)
         run: python tests/everand_live.py --report qa/everand-live.json --har qa/everand-live.har
       - name: Observe direct anonymous Everand catalogue pages and multilingual search
@@ -137,6 +139,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/category_combobox_smoke.py --exe "$exe" --report qa/category-combobox-smoke.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/remote_images_ui_smoke.py --exe "$exe" --commit ${{ github.sha }} --report qa/remote-images-ui.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_smoke.py --exe "$exe" --screenshots qa/browser
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $uninstaller = Get-ChildItem $dir/unins*.exe | Select-Object -First 1
@@ -197,6 +201,8 @@ jobs:
           assert json.loads(Path("qa/windowless-lifecycle.json").read_text())["ok"] is True
           assert json.loads(Path("qa/browser-handoff-smoke.json").read_text())["ok"] is True
           assert json.loads(Path("qa/queue-edit-smoke.json").read_text())["ok"] is True
+          assert json.loads(Path("qa/remote-images-live.json").read_text())["ok"] is True
+          assert json.loads(Path("qa/remote-images-ui.json").read_text())["ok"] is True
           category=json.loads(Path("qa/category-combobox-smoke.json").read_text())
           assert category["ok"] and category["persistentHistory"] and category["noRemoteAcquisition"]
           clipboard=json.loads(Path("qa/clipboard-watch-smoke.json").read_text())
@@ -242,6 +248,7 @@ jobs:
           notes+="\n0.6.12: remember the last successfully used save folder, including after restart; preselect the document-permission checkbox (the Add action still confirms authorization); detect HTTPS links from the Windows clipboard on opening Add Links without pasting or automatically submitting; edit transfer title/category and eligible queued source/folder/formats via double-click or right-click Edit. Material changes require explicit authorization and leave the task paused for review. Existing completed file paths and identity/provenance are retained. Installed Windows queue editing and clipboard tests required. The additional live handoff RSS diagnostic after the UTF-8 fix: **"+("passed" if handoff_live["ok"] else "unavailable or failed; consult browser-handoff-live.json") +"**.\n"
           notes+="\n0.6.13: default-on Windows clipboard change detection while the application UI is open. Copy recognizable supported document links or Everand podcast/feed URLs to open the appropriate review dialog automatically, without Add Links or pasting. No automatic acquisition. Duplicates suppressed; other open dialogs defer review, manual drafts are preserved, opt-out persists across restart. Attempts to restore the desktop window are subject to Windows foreground policy. Real installed EXE and native OS clipboard tests passed; see clipboard-watch-smoke.json and screenshots.\n"
           notes+="\n0.6.14: editable category drop-down in Add, Edit, and bulk selection. Choose an existing category or type a new name; mouse and keyboard selection, English/Arabic names, local persistent history up to 200 successfully used names plus active categories. Installed GUI smoke verifies creation, filtering, bulk reassignment, removal and restart. See category-combobox-smoke.json and screenshots.\n"
+          notes+="\n0.6.14 also: authorized direct publisher PNG/JPEG page links (1–500), ordered image-only PDF; optional expected page count; no PDF saved if any requested page fails. Actual HTTPS tests use original project-owned fixtures, not protected platform viewer pages. Browser companion 1.1.0 copies supported public references and explicitly offered file links. See remote-images-live.json and remote-images-ui.json.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
@@ -267,6 +274,10 @@ jobs:
           test ! -f qa/rea-app.json || cp qa/rea-app.json release/
           test ! -f qa/rea-installer.json || cp qa/rea-installer.json release/
           cp qa/browser-handoff-live.json release/
+          cp qa/remote-images-live.json release/
+          cp qa/remote-images-ui.json release/
+          cp qa/remote-images-ui-screenshots/01-ordered-images.png release/remote-images-01-ordered.png
+          cp qa/remote-images-ui-screenshots/02-completed.png release/remote-images-02-completed.png
           cp qa/category-combobox-smoke.json release/
           cp qa/category-combobox-smoke-screenshots/01-add-dropdown.png release/category-combobox-01-add-dropdown.png
           cp qa/category-combobox-smoke-screenshots/02-edit-dropdown.png release/category-combobox-02-edit-dropdown.png

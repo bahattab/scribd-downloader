@@ -13,3 +13,9 @@ button:disabled{opacity:.65;cursor:default}
 #status[data-kind=success]{color:#187542}
 #status[data-kind=error]{color:#b23631}
 small{opacity:.85;line-height:1.55;display:block}
+
+.public-link-actions{display:grid;gap:7px}#publicFileList{max-height:175px;overflow:auto;display:grid;gap:5px;margin:8px 0}
+#publicFileList label{display:flex;align-items:flex-start;gap:6px;font-size:12px;overflow-wrap:anywhere}
+#copySelectedFiles{width:100%}#publicLinkStatus{font-size:13px;font-weight:600}
+#publicLinkStatus[data-kind=error]{color:#b23631}#publicLinkStatus[data-kind=success]{color:#187542}
+hr{border:0;border-top:1px solid GrayText;margin:14px 0}

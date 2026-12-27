@@ -30,3 +30,6 @@ python tests/browser_handoff_smoke.py --report qa/browser-handoff.json
 ```
 
 For a packaged Windows executable, append `--exe dist/FreeScribdDownloader/FreeScribdDownloader.exe` (requires Playwright Chromium). The smoke replays a separately observed public results fixture, loads the actual packaged extension, runs the real projection on the rendered page, uses the actual popup form and actual extension-origin HTTP against the engine, and checks the application GUI. The real Chrome toolbar click is a separate manual check; Playwright substitutes only that browser-privileged activation and tab selection in the fixture test. No live Everand data is fetched by the fixture replay.
+
+## Public link features (1.1.0)
+Open a supported public document, presentation or podcast page and choose Send page reference, or inspect visible explicit external download anchors on Scribd/SlideShare. Select links and send them to the clipboard (maximum 20 per scan). The Windows companion opens a review dialog if clipboard monitoring is enabled. Direct authorized PNG/JPEG links may be merged in the app in the supplied order. This is not a preview capture, authentication workaround, or completeness guarantee.

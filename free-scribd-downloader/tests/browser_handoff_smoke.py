@@ -54,7 +54,7 @@ def run(args, root, report):
     extension=(args.exe.resolve().parent if args.exe else ROOT)/'browser-extension'
     assert (extension/'manifest.json').is_file(), 'Packaged extension missing'
     manifest=json.loads((extension/'manifest.json').read_text(encoding='utf-8'))
-    assert manifest['manifest_version']==3 and set(manifest['permissions'])=={'activeTab','scripting'}
+    assert manifest['manifest_version']==3 and set(manifest['permissions'])=={'activeTab','scripting','clipboardWrite'}
     assert manifest.get('host_permissions')==['http://127.0.0.1/*']
     assert not manifest.get('content_scripts') and not manifest.get('optional_host_permissions')
     report['checks']['packaged_manifest_minimal_permissions']=True
@@ -92,6 +92,17 @@ def run(args, root, report):
                     # against a real rendered page. The network request for the fixture is intercepted,
                     # never sent to Everand. No browser/network security flags are disabled.
                     projection=popup.evaluate("async () => (await import('./projection.mjs')).collectVisiblePage.toString()")
+                    public_projection=popup.evaluate("async () => (await import('./document-links.mjs')).collectVisiblePublicFiles.toString()")
+                    doc_url='https://www.scribd.com/presentation/123/Test'
+                    fixture_html="""<title>Original QA fixture</title><a download href="https://publisher.org/pages/first.png">Download page 1</a><a href="https://publisher.org/pages/second.jpg">Download page 2</a><a href="https://publisher.org/preview/third.jpg">Download preview</a><div hidden><a download href="https://publisher.org/hidden.png">Download hidden</a></div><a download href="https://img.scribdassets.com/locked.png">Download</a><a href="https://publisher.org/ordinary.png">View</a>"""
+                    context.route(doc_url,lambda route:route.fulfill(status=200,content_type='text/html',body=fixture_html))
+                    doc_site=context.new_page();doc_site.goto(doc_url)
+                    public_snapshot=doc_site.evaluate('('+public_projection+')',doc_url)
+                    assert public_snapshot=={'status':'ready','pageUrl':doc_url,'links':['https://publisher.org/pages/first.png','https://publisher.org/pages/second.jpg']},public_snapshot
+                    doc_site.evaluate("document.title='Client Challenge'")
+                    assert doc_site.evaluate('('+public_projection+')',doc_url)['status']=='challenge'
+                    doc_site.close()
+                    report['checks']['explicit_public_image_anchors_only']=True
                     context.route('https://www.everand.com/**',lambda route:route.abort())
                     app=context.new_page();app.goto(origin)
                     app.locator('#podcast').click()

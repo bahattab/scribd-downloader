@@ -80,14 +80,14 @@
 </dialog>
 <dialog id="imageDialog" class="media-dialog">
 <form id="imageForm">
-<div class="dialog-head"><div><h2 data-t="imageDialogTitle">Combine local images into a PDF</h2><p data-t="imageDesc">Import your own authorized PNG or JPEG snapshots from this device. No webpage capture or scraping.</p></div><button type="button" data-close="imageDialog" aria-label="Close">×</button></div>
+<div class="dialog-head"><div><h2 data-t="imageDialogTitle">Combine images into a PDF</h2><p data-t="imageDesc">Download authorized direct PNG/JPEG files or import your own local images. No restricted viewer capture.</p></div><button type="button" data-close="imageDialog" aria-label="Close">×</button></div>
 <section class="dialog-content">
-<label for="imageFiles" data-t="imageFiles">Select local PNG or JPEG images</label><input type="file" id="imageFiles" multiple accept=".png,.jpg,.jpeg,image/png,image/jpeg">
+<label for="imageMode" data-t="imageMode">Image source</label><select id="imageMode"><option value="local" data-t="imageModeLocal">Local images</option><option value="remote" data-t="imageModeRemote">Public image links</option></select><div id="localImageArea"><label for="imageFiles" data-t="imageFiles">Select local PNG or JPEG images</label><input type="file" id="imageFiles" multiple accept=".png,.jpg,.jpeg,image/png,image/jpeg">
 <p class="muted" data-t="imageHint">1–50 images; 50 MB combined. Each image becomes one PDF page in the order below. PDF is image-only (no OCR).</p>
-<div id="imageSummary" class="muted" aria-live="polite"></div><div id="imageList" class="episode-list"></div>
+<div id="imageList" class="episode-list"></div></div><div id="remoteImageArea" hidden><label for="remoteImageLinks" data-t="remoteImageLinks">Direct image links in page order</label><textarea id="remoteImageLinks" rows="7" spellcheck="false" placeholder="https://publisher.example/page-001.png"></textarea><label for="remoteExpected" data-t="remoteExpected">Expected page count (optional)</label><input type="number" id="remoteExpected" min="1" max="500"><p class="muted" data-t="remoteImageHint">Use authorized publisher PNG/JPEG links, one per line, in exact page order. Up to 500 pages; 200 MB total input, 50 MB output. No PDF is saved if any requested page fails. Original page count is not inferred.</p></div><div id="imageSummary" class="muted" aria-live="polite"></div>
 <label><span data-t="imageTitle">PDF title</span><input id="imageTitle" maxlength="110" required dir="auto"></label>
 <label><span data-t="folder">Save folder</span><span class="folder-input"><input id="imageFolder" required><button type="button" data-pick="imageFolder" data-t="browse">Browse…</button></span></label>
-<label class="checkline"><input type="checkbox" id="imageAuthorized" required><span data-t="imagePermission">I own or have permission to combine these local images.</span></label>
+<label class="checkline"><input type="checkbox" id="imageAuthorized" required><span data-t="imagePermission">I own or have permission to download and combine these images.</span></label>
 <label class="checkline"><input type="checkbox" id="imagePaused"><span data-t="addPaused">Add in paused state</span></label>
 <p id="imageError" class="error" role="alert"></p>
 </section>

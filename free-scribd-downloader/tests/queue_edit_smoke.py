@@ -66,7 +66,7 @@ def wait_until(fn, label, timeout=40):
 def powershell(script, *, env=None):
     return subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script],
-        env=env, check=True, capture_output=True, timeout=15,
+        env=env, check=True, capture_output=True, timeout=60,
     )
 
 

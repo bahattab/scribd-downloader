@@ -10,7 +10,7 @@ import re
 import time
 from urllib.parse import urlsplit
 
-from documents import normalize_input_url, scribd_host, slideshare_host, explicit_file
+from documents import normalize_input_url, scribd_host, slideshare_host, explicit_file, public_image_url
 
 MAX_CLIPBOARD_BYTES = 256 * 1024
 MAX_CLIPBOARD_LINKS = 100
@@ -69,6 +69,9 @@ def supported_clipboard_links(links):
             continue
         if p.hostname in {'everand.com', 'www.everand.com'}:
             kind = 'podcast' if re.fullmatch(r'/(?:podcast-show|podcast|listen/podcast)/[0-9]+(?:/[^/]+)?/?', p.path) else None
+        elif re.search(r'\.(?:png|jpe?g)$',p.path,re.I):
+            try:public_image_url(url);kind='image'
+            except ValueError:kind=None
         elif scribd_host(p.hostname) or slideshare_host(p.hostname) or explicit_file(p.path):
             kind = 'document'
         elif p.path.lower().endswith(('.rss', '.xml')) or re.search(r'/(?:rss|feed)/?$', p.path, re.I):

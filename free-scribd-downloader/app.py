@@ -90,8 +90,9 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
                     result=manager.add([],['pdf'],'Local images',v.get('folder',''),True,v.get('paused',False),local=(safe_name(v.get('title') or 'Local images')+'.pdf',pdf))
                 else:
                     if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('JSON required.')
-                    v=json.loads(self.body(800000 if p=='/api/action' else 250000));
+                    v=json.loads(self.body(1200000 if p=='/api/image-urls' else 800000 if p=='/api/action' else 250000));
                     if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False))
+                    elif p=='/api/image-urls':result=manager.add_image_urls(v.get('urls'),v.get('title'),v.get('folder',''),v.get('authorized'),v.get('paused',False),v.get('expectedPages'))
                     elif p=='/api/edit-job':result=manager.edit_job(v)
                     elif p=='/api/clipboard-links':
                         if v!={}:raise ValueError('Invalid clipboard-link request.')

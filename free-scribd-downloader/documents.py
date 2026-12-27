@@ -14,7 +14,7 @@ DOCUMENT_MIME = {
     'application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'application/vnd.openxmlformats-officedocument.presentationml.presentation','text/plain',
 }
-SCRIBD_PAGE = re.compile(r'/(?:doc|document)/[0-9]+(?:/[^?#]*)?/?',re.I)
+SCRIBD_PAGE = re.compile(r'/(?:doc|document|presentation)/[0-9]+(?:/[^?#]*)?/?',re.I)
 SCRIBD_HOST = re.compile(r'(?:www\.|[a-z]{2}(?:-[a-z]{2})?\.)?scribd\.com',re.I)
 PUBLIC_DOWNLOAD = re.compile(r'/download(?:s)?/[0-9]+(?:/[^?#]*)?/?',re.I)
 BLOCKED_ROUTE = re.compile(r'(?:^|/)(?:embeds?|preview|reader|read|api|login|log-in|sign-in|signin|signup|sign-up|subscribe|subscription|checkout|account|captcha|challenge|paywall)(?:/|$)',re.I)
@@ -71,6 +71,20 @@ def checked_url(value):
 
 def name_for_url(url):
     p=urlsplit(url); slug=unquote(p.path.rstrip('/').split('/')[-1]);return safe_name(slug.replace('-', ' ') if scribd_host(p.hostname) else slug)
+
+def external_slideshare_url(value):
+    url=checked_url(value)
+    if any(part in (urlsplit(url).hostname or '') for part in ('slideshare','scribd','sscdn','everand')):
+        raise ValueError('Use an external publisher download, not a platform rendering endpoint.')
+    return url
+
+def public_image_url(value):
+    url=checked_url(value);p=urlsplit(url);host=p.hostname or ''
+    if (p.query or not re.search(r'\.(?:png|jpe?g)$',p.path,re.I) or BLOCKED_ROUTE.search(unquote(p.path))
+            or any(part in host for part in ('slideshare','scribd','sscdn','everand'))
+            or re.search(r'\.(?:local|localhost|localdomain|internal|intranet|lan|onion|invalid|test|example)$',host,re.I)):
+        raise ValueError('Use an authorized public publisher PNG or JPEG link, not a platform preview.')
+    return url
 
 class PinnedHTTPS(http.client.HTTPSConnection):
     def __init__(self, host, address):
@@ -138,7 +152,7 @@ class PublicLinks(HTMLParser):
     HIDDEN={'script','style','template','noscript','head','iframe','svg','object'}
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.links=[];self.title='';self.in_title=False
+        self.links=[];self.explicit_downloads=set();self.title='';self.in_title=False
         self.stack=[];self.controls=0;self.current=None
     def handle_starttag(self,tag,attrs):
         a={k:(v if v is not None else '') for k,v in attrs}
@@ -171,6 +185,7 @@ class PublicLinks(HTMLParser):
                         if p.scheme not in ('','https') or BLOCKED_ROUTE.search(path):raise ValueError()
                         if explicit_file(path) or 'download' in a or a.get('type','').split(';')[0].lower() in DOCUMENT_MIME or PUBLIC_DOWNLOAD.fullmatch(path):
                             if href not in self.links:self.links.append(href)
+                            if 'download' in a or a.get('type','').split(';')[0].lower() in DOCUMENT_MIME:self.explicit_downloads.add(href)
                     except ValueError:pass
         for index in range(len(self.stack)-1,-1,-1):
             if self.stack[index][0]==tag:
@@ -234,8 +249,10 @@ def acquire(url,check,progress,rate=0,transport=fetch):
                 # not a platform CDN or preview URL.
                 if platform=='SlideShare':
                     host=urlsplit(resolved).hostname
-                    if not host or 'slideshare' in host or 'scribd' in host or 'sscdn' in host or not explicit_file(urlsplit(resolved).path):continue
-                doc,mt,fn,_=transport(resolved,check,progress,rate)
+                    if not host or any(marker in host for marker in ('slideshare','scribd','sscdn','everand')):continue
+                    if not explicit_file(urlsplit(resolved).path) and link not in parser.explicit_downloads:continue
+                doc,mt,fn,download_final=(fetch(resolved,check,progress,rate,url_validator=external_slideshare_url) if platform=='SlideShare' and transport is fetch else transport(resolved,check,progress,rate))
+                if platform=='SlideShare' and any(marker in (urlsplit(download_final).hostname or '') for marker in ('slideshare','scribd','sscdn','everand')):continue
                 if html_type(mt,doc):continue # login/paywall/HTML is never a file
                 kind=identify(doc,mt,fn or link)
                 return doc,kind,safe_name(fn or parser.title or title)

@@ -30,7 +30,7 @@ SOURCES = {
 
 def source_for(url):
     p = urlsplit(checked_url(url))
-    if scribd_host(p.hostname) and SCRIBD_PAGE.fullmatch(p.path):
+    if scribd_host(p.hostname) and SCRIBD_PAGE.fullmatch(p.path) and p.path.split('/')[1].lower() in {'doc','document'}:
         ident = p.path.split('/')[2]
         if ident in SOURCES:
             return dict(copy.deepcopy(SOURCES[ident]), id=ident,
