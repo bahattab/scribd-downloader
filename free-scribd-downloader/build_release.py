@@ -18,6 +18,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+from desktop_runtime import WINDOWS_GUI_SUBSYSTEM, pe_subsystem
 
 
 ROOT = Path(__file__).resolve().parent
@@ -56,7 +57,7 @@ def build_app(work: Path) -> Path:
     command(
         [
             sys.executable, "-m", "PyInstaller",
-            "--noconfirm", "--clean", "--onedir", "--console",
+            "--noconfirm", "--clean", "--onedir", "--windowed" if WINDOWS else "--console",
             "--name", NAME,
             "--workpath", str(work / "pyinstaller"),
             "--specpath", str(work),
@@ -78,6 +79,8 @@ def build_app(work: Path) -> Path:
     executable = DIST / NAME / (f"{NAME}.exe" if WINDOWS else NAME)
     if not executable.is_file():
         raise RuntimeError(f"PyInstaller did not produce {executable}")
+    if WINDOWS and pe_subsystem(executable) != WINDOWS_GUI_SUBSYSTEM:
+        raise RuntimeError("Windows engine is not a GUI-subsystem executable.")
     return executable
 
 
@@ -88,14 +91,18 @@ def verify_app(executable: Path, report: Path) -> None:
     result = json.loads(report.read_text(encoding="utf-8-sig"))
     if result.get("ok") is not True:
         raise RuntimeError("Frozen application failed self-test.")
+    if WINDOWS and (pe_subsystem(executable) != WINDOWS_GUI_SUBSYSTEM
+                    or result.get("desktop_engine", {}).get("windowless") is not True):
+        raise RuntimeError("Frozen Windows engine did not verify as windowless.")
     print("Frozen executable self-test passed.", flush=True)
 
 
 def include_documentation(appdir: Path) -> None:
-    for name in ("README.md", "CHANGELOG.md", "LICENSE", "THIRD-PARTY-NOTICES.md"):
+    for name in ("README.md", "CHANGELOG.md", "LICENSE", "THIRD-PARTY-NOTICES.md", "PRIVACY.md"):
         source = ROOT / name
         if source.is_file():
             shutil.copy2(source, appdir / name)
+    shutil.copytree(ROOT / "browser-extension", appdir / "browser-extension", ignore=shutil.ignore_patterns("tests", "__pycache__"), dirs_exist_ok=True)
     # Collect the distributable licenses found in the installed dependency
     # metadata. Preserve each relative path to avoid filename collisions.
     licenses = appdir / "third-party-licenses"

@@ -6,10 +6,15 @@ from urllib.parse import urlsplit,unquote,parse_qs,quote
 from manager import TransferManager,fixture_pdf,MAX_SIZE
 from documents import safe_name
 from image_import import images_to_pdf, MAX_IMAGE_COUNT, MAX_IMAGE_INPUT_BYTES
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.10'
+from browser_handoff import BrowserHandoffs, extension_origin
+from desktop_runtime import (RUNTIME_FILE, RuntimeLog, desktop_evidence, notify,
+                             prepare_stdio, prove, verified_endpoint, write_endpoint)
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.11'
 
-def make_server(manager, port=0):
+def make_server(manager, port=0, runtime_secret=None):
     token=secrets.token_urlsafe(32)
+    handoffs=BrowserHandoffs(manager._store_search_result)
+    extension_folder=(Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else ROOT)/'browser-extension'
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def respond(self,code,body,mime='application/json; charset=utf-8',headers=None):
@@ -28,6 +33,9 @@ def make_server(manager, port=0):
             if p=='/api/session':return self.respond(200,{'token':token})
             if p=='/api/state':return self.respond(200,manager.snapshot())
             if p=='/api/health':return self.respond(200,{'status':'ok','version':VERSION})
+            if p=='/api/runtime-proof':
+                proof=prove(runtime_secret,self.headers.get('X-FSD-Challenge',''))
+                return self.respond(200,{'proof':proof}) if proof else self.respond(403,{'error':'Request rejected.'})
             assets={'/':'index.html','/app.js':'app.js','/style.css':'style.css'}
             if p in assets:
                 f=ROOT/'web'/assets[p];return self.respond(200,f.read_bytes(),mimetypes.guess_type(f.name)[0]+'; charset=utf-8')
@@ -39,7 +47,27 @@ def make_server(manager, port=0):
             data=self.rfile.read(size)
             if len(data)!=size:raise ValueError('Incomplete request.')
             return data
+        def extension_headers(self):
+            origin=self.headers.get('Origin')
+            if self.headers.get('Host')!=f'127.0.0.1:{self.server.server_port}' or not extension_origin(origin):
+                return None
+            return {'Access-Control-Allow-Origin':origin,'Vary':'Origin'}
+        def do_OPTIONS(self):
+            h=self.extension_headers() if urlsplit(self.path).path=='/api/browser-handoff' else None
+            requested={v.strip().lower() for v in self.headers.get('Access-Control-Request-Headers','').split(',') if v.strip()}
+            if h is None or self.headers.get('Access-Control-Request-Method')!='POST' or not requested.issubset({'content-type'}):
+                return self.respond(403,{'error':'Request rejected.'})
+            h.update({'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type'})
+            if self.headers.get('Access-Control-Request-Private-Network')=='true':h['Access-Control-Allow-Private-Network']='true'
+            return self.respond(204,b'',headers=h)
         def do_POST(self):
+            if urlsplit(self.path).path=='/api/browser-handoff':
+                h=self.extension_headers()
+                if h is None:return self.respond(403,{'error':'Request rejected.'})
+                try:
+                    if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('JSON required.')
+                    return self.respond(200,handoffs.submit(json.loads(self.body(250000))),headers=h)
+                except Exception as e:return self.respond(400,{'error':str(e)[:400] or type(e).__name__},headers=h)
             if not self.allowed(True):return self.respond(403,{'error':'Request rejected.'})
             try:
                 p=urlsplit(self.path).path
@@ -65,6 +93,9 @@ def make_server(manager, port=0):
                     if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False))
                     elif p=='/api/podcast-preview':result=manager.preview_podcasts(v.get('url'))
                     elif p=='/api/podcast-search':result=manager.search_podcasts(v.get('query'),v.get('kind','all'),v.get('page',1),v.get('source','auto'),v.get('visible',False))
+                    elif p=='/api/browser-handoff-start':result=handoffs.start(v.get('query'),v.get('kind','all'),v.get('page',1),self.server.server_port,extension_folder)
+                    elif p=='/api/browser-handoff-status':result=handoffs.status(v.get('token'))
+                    elif p=='/api/browser-handoff-cancel':result=handoffs.cancel(v.get('token'))
                     elif p=='/api/podcast-search-preview':result=manager.preview_search_podcast(v.get('ticket'),v.get('index'))
                     elif p=='/api/podcast-add':result=manager.add_podcasts(v.get('ticket'),v.get('indices'),v.get('folder',''),v.get('authorized'),v.get('paused',False),all_episodes=v.get('all',False),identity_confirmed=v.get('identityConfirmed',False))
                     elif p=='/api/demo':result=manager.add([],v.get('formats',['pdf','docx','txt']),'Local samples',v.get('folder',''),True,local=('Local test document.pdf',fixture_pdf()))
@@ -86,10 +117,14 @@ def make_server(manager, port=0):
 
 def launch(url):
     if os.name=='nt':
-        for base in [os.environ.get('ProgramFiles(x86)',''),os.environ.get('ProgramFiles',''),os.environ.get('LOCALAPPDATA','')]:
+        for base in [os.environ.get('ProgramFiles(x86)'),os.environ.get('ProgramFiles'),os.environ.get('LOCALAPPDATA')]:
+            if not base or not Path(base).is_absolute():continue
             edge=Path(base)/'Microsoft/Edge/Application/msedge.exe'
-            if edge.is_file():subprocess.Popen([str(edge),'--app='+url]);return
-    webbrowser.open(url)
+            if edge.is_file():
+                try:subprocess.Popen([str(edge),'--app='+url]);return True
+                except OSError:continue
+    try:return bool(webbrowser.open(url))
+    except (OSError,webbrowser.Error):return False
 
 def self_test(report):
     """Run the real loopback API, queue, conversion and packaged assets in isolation."""
@@ -97,7 +132,7 @@ def self_test(report):
     from pypdf import PdfReader
     from docx import Document
     checks={}
-    result={'version':VERSION,'ok':False,'checks':checks}
+    result={'version':VERSION,'ok':False,'checks':checks,'desktop_engine':desktop_evidence()}
     try:
         with tempfile.TemporaryDirectory(prefix='fsd-self-test-') as temp:
             base=Path(temp);out=base/'outputs';out.mkdir()
@@ -128,7 +163,7 @@ def self_test(report):
                 checks['pdf']='Original sample content' in PdfReader(files['pdf']).pages[0].extract_text()
                 checks['docx']='Original sample content' in ' '.join(p.text for p in Document(files['docx']).paragraphs)
                 checks['txt']='Original sample content' in files['txt'].read_text(encoding='utf-8-sig')
-                result['ok']=len(checks)==7 and all(checks.values())
+                result['ok']=len(checks)==7 and all(checks.values()) and (os.name!='nt' or not result['desktop_engine']['frozen'] or result['desktop_engine'].get('windowless') is True)
             finally:
                 server.shutdown();server.server_close();worker.join(5);manager.close()
     except Exception as error:
@@ -140,22 +175,80 @@ def self_test(report):
     return 0 if result['ok'] else 1
 
 def main():
+    windowless=prepare_stdio()
     ap=argparse.ArgumentParser();ap.add_argument('--data-dir',type=Path);ap.add_argument('--port',type=int,default=0);ap.add_argument('--no-browser',action='store_true');ap.add_argument('--self-test',type=Path,metavar='REPORT');args=ap.parse_args()
     if args.self_test:return self_test(args.self_test)
     base=args.data_dir or (Path(os.environ.get('LOCALAPPDATA',Path.home()/'.local/share'))/'FreeScribdDownloader-0.6')
-    base.mkdir(parents=True,exist_ok=True)
-    # Prevent concurrent writers; OS releases the lock when the process exits.
-    lock=(base/'run.lock').open('a+b');lock.write(b'0');lock.flush();lock.seek(0)
+    try:
+        base.mkdir(parents=True,exist_ok=True)
+        # Prevent concurrent queue writers. The OS also releases a crashed
+        # process's lock; the endpoint file alone never implies it is running.
+        lock=(base/'run.lock').open('a+b')
+        if lock.tell()==0:lock.write(b'0');lock.flush()
+        lock.seek(0)
+    except OSError:
+        notify('Unable to open the local queue directory.',windowless and not args.no_browser);return 1
     try:
         if os.name=='nt':
             import msvcrt;msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         else:
             import fcntl;fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    except OSError:print('Free Scribd Downloader is already running for this queue.');return 2
-    manager=TransferManager(base);server=make_server(manager,args.port);url=f'http://127.0.0.1:{server.server_port}/';print('Free Scribd Downloader '+VERSION+' • '+url,flush=True)
-    if not args.no_browser:threading.Timer(.25,launch,args=(url,)).start()
-    try:server.serve_forever(poll_interval=.25)
+    except OSError:
+        lock.close()
+        # A duplicate noninteractive engine always fails, but a second desktop
+        # click safely reopens the active engine even after closing its window.
+        if not args.no_browser:
+            for _ in range(3):
+                existing=verified_endpoint(base)
+                if existing:
+                    if launch(existing):return 0
+                    break
+                time.sleep(.25)
+        notify('Free Scribd Downloader is already running for this queue. Open the existing window or use Exit before launching again.',windowless and not args.no_browser)
+        return 2
+    manager=server=timer=runtime_log=None
+    failed_launch=threading.Event()
+    result=0
+    try:
+        runtime_log=RuntimeLog(base)
+        runtime_log.event('engine-starting')
+        secret=secrets.token_hex(32)
+        manager=TransferManager(base);server=make_server(manager,args.port,runtime_secret=secret)
+        url=f'http://127.0.0.1:{server.server_port}/'
+        write_endpoint(base,server.server_port,secret)
+        print('Free Scribd Downloader '+VERSION+' • '+url,flush=True)
+        runtime_log.event('engine-ready')
+        if not args.no_browser:
+            def open_ui():
+                try:
+                    opened=launch(url)
+                except Exception as exc:
+                    runtime_log.event('desktop-launch-failed',exc);opened=False
+                if not opened:
+                    failed_launch.set();runtime_log.event('desktop-window-unavailable')
+                    notify('Unable to open the application window. Check the default web browser and try again.',windowless)
+                    server.shutdown()
+            timer=threading.Timer(.25,open_ui);timer.daemon=True;timer.start()
+        server.serve_forever(poll_interval=.25)
+        if failed_launch.is_set():result=1
     except KeyboardInterrupt:pass
-    finally:server.server_close();manager.close();lock.close()
-    return 0
+    except Exception as exc:
+        result=1
+        if runtime_log:runtime_log.event('engine-failed',exc)
+        if not windowless:
+            import traceback;traceback.print_exc()
+        notify('Free Scribd Downloader could not start or stopped unexpectedly. See runtime.log in the local queue folder.',windowless and not args.no_browser)
+    finally:
+        if timer:timer.cancel()
+        try:
+            if server:server.server_close()
+            if manager:manager.close()
+        finally:
+            try:(base/RUNTIME_FILE).unlink(missing_ok=True)
+            except OSError:
+                if runtime_log:runtime_log.event('runtime-metadata-cleanup-failed')
+            lock.close()
+            if runtime_log:
+                runtime_log.event('engine-stopped');runtime_log.close()
+    return result
 if __name__=='__main__':raise SystemExit(main())

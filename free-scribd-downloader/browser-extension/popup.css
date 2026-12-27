@@ -1,0 +1,15 @@
+:root{color-scheme:light dark;font-family:system-ui,"Segoe UI",Tahoma,sans-serif; font-size:14px}
+body{margin:0;min-width:330px;max-width:380px;background:Canvas;color:CanvasText}
+main{padding:16px}
+h1{font-size:18px;line-height:1.45;margin:0 0 8px}
+p{line-height:1.65;margin:6px 0 14px}
+form{display:grid;gap:9px}
+input[type=password]{box-sizing:border-box;width:100%;border:1px solid GrayText;border-radius:5px;padding:10px;font:inherit}
+.check{font-size:13px;line-height:1.5;display:flex;gap:6px;align-items:flex-start}
+input[type=checkbox]{margin-top:4px;flex:none}
+button{padding:11px 7px;border:0;border-radius:5px;background:#165ca8;color:white;font:inherit;font-weight:650;cursor:pointer}
+button:disabled{opacity:.65;cursor:default}
+#status{font-weight:600;margin:12px 0;overflow-wrap:anywhere}
+#status[data-kind=success]{color:#187542}
+#status[data-kind=error]{color:#b23631}
+small{opacity:.85;line-height:1.55;display:block}

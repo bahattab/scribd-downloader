@@ -89,7 +89,9 @@ class TransferManager:
             self.save()
         return {'ids':created,'duplicates':duplicates}
     def search_podcasts(self,query,kind='all',page=1,source='auto',visible=False):
-        result=search_podcasts(query,kind,page=page,source=source,visible=visible);ticket=uuid.uuid4().hex
+        return self._store_search_result(search_podcasts(query,kind,page=page,source=source,visible=visible))
+    def _store_search_result(self,result):
+        ticket=uuid.uuid4().hex
         records=result['results']
         with self.lock:
             now=time.monotonic()

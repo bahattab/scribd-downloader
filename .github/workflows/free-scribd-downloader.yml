@@ -38,6 +38,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --check web/app.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test browser-extension/tests/*.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python app.py --self-test qa/source-self-test.json
       - name: Real HTTPS download and Scribd availability probe
         id: live
@@ -65,6 +67,9 @@ jobs:
         run: python tests/podcast_catalogue_live.py --report qa/podcast-catalogue-live.json --har qa/podcast-catalogue-live.har
       - name: Verify name-only podcast search, selected RSS and real MP3 downloads (required)
         run: python tests/podcast_name_live.py --report qa/podcast-name-live.json --har qa/podcast-name-live.har
+      - name: Verify handoff selection against current publisher RSS and real MP3
+        continue-on-error: true
+        run: python tests/browser_handoff_live.py --report qa/browser-handoff-live.json --har qa/browser-handoff-live.har
       - name: Build portable and installer EXE
         run: python build_release.py
       - name: Inspect compiled Windows artifact using REA
@@ -120,6 +125,12 @@ jobs:
           $test = Start-Process -FilePath $exe -ArgumentList "--self-test `"$report`"" -PassThru -Wait
           if ($test.ExitCode -ne 0) { throw "Installed self-test failed" }
           if (-not (Get-Content $report -Raw | ConvertFrom-Json).ok) { throw "Installed self-test report failed" }
+          $desktop = (Get-Content $report -Raw | ConvertFrom-Json).desktop_engine
+          if ($desktop.windowless -ne $true -or $desktop.pe_subsystem -ne 2 -or $desktop.console_attached -ne $false) { throw "Installed engine is not verified windowless" }
+          python tests/test_windowless.py --exe "$exe" --report qa/windowless-lifecycle.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/browser_handoff_smoke.py --exe "$exe" --report qa/browser-handoff-smoke.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_smoke.py --exe "$exe" --screenshots qa/browser
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $uninstaller = Get-ChildItem $dir/unins*.exe | Select-Object -First 1
@@ -175,6 +186,12 @@ jobs:
           probe=json.loads(Path("qa/live-smoke.json").read_text())
           assert probe["ok"] is True and probe['single']['ok'] is True and probe['bulk']['ok'] is True
           assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
+          desktop=json.loads(Path("qa/installed-self-test.json").read_text())["desktop_engine"]
+          assert desktop["windowless"] is True and desktop["pe_subsystem"]==2 and desktop["console_attached"] is False
+          assert json.loads(Path("qa/windowless-lifecycle.json").read_text())["ok"] is True
+          assert json.loads(Path("qa/browser-handoff-smoke.json").read_text())["ok"] is True
+          live_observation=json.loads(Path("free-scribd-downloader/tests/evidence/everand-browser-handoff-observation.json").read_text())
+          assert len(live_observation["cards"])==40 and live_observation["hasNextPage"] is True
           official=json.loads(Path("qa/official-mode-smoke.json").read_text())
           assert official["ok"] is True and official["single"]["count"]==1 and official["bulk"]["count"]==2
           dynamic=json.loads(Path("qa/discovery-live.json").read_text())
@@ -209,6 +226,7 @@ jobs:
           notes+="\n0.6.8: Search for podcast shows and individual episodes by name without entering any URL. Public catalogue results when accessible and public directory fallback are explicitly distinguished. Verify selected publisher RSS title/publisher and exact episode title/date, confirm candidate identity and queue eligible public MP3s individually or in bulk. Live name search, actual MP3 validation, and installed GUI name-only search tests required. Everand membership is not implied for independent public directory candidates. See podcast-name-live.json, podcast-name-rea.json and browser-smoke.json.\n"
           notes+="\n0.6.9: ordinary anonymous browser with real-time visible result wait, public all-language search, direct catalogue-only or separate directory modes, preserve a full catalogue page (usually 40 results), next/previous and page jump up to 1,000, optional visible-browser mode, no unattended crawling or access bypass. Catalogue listings are not proof of downloadable audio. The direct live result is **"+("verified across all sampled queries and pages" if direct["directVerified"] and direct["paginationVerified"] else "partially verified or unavailable in the Windows runner; see each actual diagnostic") +"**. Installed direct-only UI observed "+str(direct_ui["resultCount"])+" listings. See podcast-catalogue-live.json and everand-catalogue-v069-observation.json. Independent public directory/verified publisher RSS remains available.\n"
           notes+="\n0.6.10: recognize the observed HTTP-200 Client Challenge interstitial and stop without bypass; accept the ordinary all-language first-page canonical URL when page=1 is omitted; preserve strict requested page/filter checks, and include bounded diagnostics. The independent public browser may show results even when the hosted Windows runner receives a challenge. The official public RSS and directory search still work in separate tests. This is not a workaround for restricted access.\n"
+          notes+="\n0.6.11: adds an opt-in ordinary-browser companion for public catalogue cards, using Chrome/Edge activeTab and one-use loopback pairing. In a real signed-out Chrome tab, the same extractor observed 40 cards and next-page availability. Installed extension transfer is tested using recorded public metadata in a browser fixture; the toolbar activation is emulated in the test, not represented as a live-site transfer. The user must install the bundled extension once, open the public page, and click Send with the pairing code for each page. No challenge bypass. RSS availability and identity require separate confirmation. Windows engine is a desktop GUI-subsystem binary with no console attachment; installed engine lifecycle and clean exit verified. See everand-browser-handoff-observation.json, browser-handoff-smoke.json, windowless-lifecycle.json and installed-self-test.json.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
@@ -233,6 +251,10 @@ jobs:
           test ! -f qa/scribd-browser-rea.json || cp qa/scribd-browser-rea.json release/
           test ! -f qa/rea-app.json || cp qa/rea-app.json release/
           test ! -f qa/rea-installer.json || cp qa/rea-installer.json release/
+          test ! -f qa/browser-handoff-live.json || cp qa/browser-handoff-live.json release/
+          cp qa/windowless-lifecycle.json release/
+          cp qa/browser-handoff-smoke.json release/
+          cp free-scribd-downloader/tests/evidence/everand-browser-handoff-observation.json release/
           cp qa/installed-self-test.json release/
           cp qa/browser/browser-smoke.json release/
           gh release create "$tag" release/* --target "${{ github.sha }}" --title "Free Scribd Downloader $version" --notes-file release-notes.md

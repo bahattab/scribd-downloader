@@ -437,13 +437,17 @@ def search_podcasts(query, kind='all', transport=fetch, *, catalogue_renderer=_D
     return result
 
 def _resolve_catalogue(record, transport):
+    handoff=record.get('provider')=='Everand browser handoff'
+    expected_status='user-browser-observed' if handoff else 'public-listing-observed'
     title = _text(record.get('title'), 500)
     url = record.get('sourceUrl')
     kind = record.get('kind')
     if (not normal(title) or MUSIC_TITLE.search(title) or not isinstance(url, str)
             or route(url) is None or route(url)[0] != kind
-            or public_catalogue_url(url) != url or not record.get('everandListed')
-            or record.get('catalogueStatus') != 'public-listing-observed'):
+            or public_catalogue_url(url) != url or urlsplit(url).path.startswith('/listen/')
+            or (not handoff and not record.get('everandListed'))
+            or (handoff and record.get('everandVerified') is not False)
+            or record.get('catalogueStatus') != expected_status):
         raise ValueError('Invalid podcast search result.')
     result = list_feed(url, transport=transport)
     # Catalogue search only observed the listing link/title. Never silently
@@ -461,13 +465,13 @@ def _resolve_catalogue(record, transport):
     verified = result.get('discoveryMethod', '').startswith('everand-public-metadata')
     # Retain existing evidence/gating for actual catalogue metadata. A listing
     # alone (or previously corroborated catalogue alias) is not RSS identity.
-    if not verified:
+    if not verified or handoff:
         result = {**result, 'identityConfirmationRequired': True,
                   'mappingNote': (result.get('mappingNote', '') +
-                                  ' Public search listing was observed; exact Everand RSS identity is not independently verified. '
+                                  (' User-transferred public browser card; independent RSS check and explicit identity confirmation are required. ' if handoff else ' Public search listing was observed; exact Everand RSS identity is not independently verified. ') +
                                   'Explicitly confirm the candidate identity before downloading.').strip()}
-    return {**result, 'searchProvider': EVERAND, 'everandListed': True,
-            'everandVerified': verified, 'source': url}
+    return {**result, 'searchProvider': record.get('provider'), 'everandListed': not handoff,
+            'everandVerified': verified and not handoff, 'catalogueStatus': expected_status, 'source': url}
 
 def resolve_search_result(record, transport=fetch):
     """Verify a server-cached candidate's actual publisher RSS before preview.
@@ -478,7 +482,7 @@ def resolve_search_result(record, transport=fetch):
     """
     if not isinstance(record, dict) or record.get('kind') not in ('show', 'episode'):
         raise ValueError('Invalid podcast search result.')
-    if record.get('provider') == EVERAND:
+    if record.get('provider') in (EVERAND,'Everand browser handoff'):
         return _resolve_catalogue(record, transport)
     kind = record['kind']
     title = _text(record.get('title'), 500)

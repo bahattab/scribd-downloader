@@ -68,3 +68,5 @@
 .media-dialog .pod-search-jump input{width:66px;max-width:100%;padding:5px;margin:0;font-variant-numeric:tabular-nums}
 .pod-search-jump label{font-size:11px;color:var(--muted);margin:0}
 @media(max-width:480px){.pod-search-pager{justify-content:flex-start}.pod-search-jump{margin-inline-start:0}}
+
+.pod-handoff{border:1px solid var(--line,#aaa);border-radius:6px;padding:12px;margin:8px 0}.pod-handoff .button-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}.pod-handoff p{margin:6px 0}.pod-handoff[hidden]{display:none}

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Free Scribd Downloader</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <main>
+    <h1>إرسال نتائج البودكاست</h1>
+    <p>افتح صفحة البحث العامّة في Everand دون تسجيل دخول. ألصِق رمز الاقتران الذي أنشأه البرنامج، ثمّ أرسل النتائج الظاهرة.</p>
+    <form id="handoff">
+      <label for="pairing">رمز الاقتران لمَرّة واحدة</label>
+      <input id="pairing" type="password" dir="ltr" required maxlength="70" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="FSD1:…">
+      <label class="check"><input id="anonymous" type="checkbox" required> أؤكّد أنّ صفحة Everand عامّة، ولم أسجّل الدخول إليها.</label>
+      <button type="submit" id="send">إرسال نتائج الصفحة إلى البرنامج</button>
+    </form>
+    <p role="status" aria-live="polite" id="status"></p>
+    <small>صلاحية الاتّصال بالبرنامج المحلّيّ مُنحت عند تثبيت الإضافة. لا يُرسَل سوى عناوين النتائج وروابطها العامّة وترقيم صفحات البحث؛ لا تُرسَل كلمات مرور أو جلسات دخول أو ملفات صوتيّة.</small>
+  </main>
+  <script type="module" src="popup.mjs"></script>
+</body>
+</html>

@@ -1,3 +1,10 @@
+# 0.6.11
+
+- Optional Chrome/Edge companion with activeTab: user opens a public Everand search in a normal signed-out browser and transfers visible public catalogue cards, one page per explicit action, to the local app. No challenge bypass, credentials, cookies, background crawl or private APIs.
+- Short-lived one-use pairing code; strict query/page/filter and extension-origin checks; browser-reported metadata is clearly labelled and independently checked against publisher RSS before explicit identity and permission confirmation.
+- Package the extension with the Windows installer and portable ZIP. Build engine as a GUI-subsystem executable with no attached console. Existing queue reopens safely from a second desktop click, Exit shuts down cleanly, and bounded local diagnostics are retained.
+- Test exact live extractor on 40 public listings; test the browser-to-loopback integration with a recorded public-page fixture and Windows engine lifecycle separately. Live public catalogue availability depends on the user's browser and Everand.
+
 # 0.6.10
 
 - Recognize Everand's observed HTTP-200 Client Challenge interstitial and stop promptly without retrying a challenge or attempting access bypass.

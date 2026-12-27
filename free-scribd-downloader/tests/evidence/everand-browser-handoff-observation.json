@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "observed_date": "2026-12-27",
+  "environment": "Ordinary cloud Chrome, fresh tab, public rendered Everand search UI",
+  "observation": "No sign-in performed; visible User Settings menu contained a Sign in button. No Client Challenge was observed on this browser in this test. No account token, private state, hidden data, network/private API, or audio player URLs queried. Exact rendered title text and public card-link URLs captured, not verified playable/downloadable media.",
+  "query": "Science Vs",
+  "page": 1,
+  "pageUrl": "https://www.everand.com/search?query=Science+Vs&content_type=podcasts&page=1&ct_lang=0&filters=%7B%22language%22%3A%5B%220%22%5D%7D",
+  "title": "Search | Everand",
+  "paginationText": "1 - 40 of 18387 results",
+  "total": 18387,
+  "hasNextPage": true,
+  "status": "ready",
+  "visibleArticleCount": 40,
+  "cards": [
+    {
+      "title": "Science Vs",
+      "url": "https://www.everand.com/podcast-show/414113474/Science-Vs"
+    },
+    {
+      "title": "Why is stopping antidepressants so tricky?: One in nine Americans adults is on antidepressants.",
+      "url": "https://www.everand.com/podcast/1103161616/Why-is-stopping-antidepressants-so-tricky-One-in-nine-Americans-adults-is-on-antidepressants"
+    },
+    {
+      "title": "On the Wings of a Butterfly",
+      "url": "https://www.everand.com/podcast/1094996415/On-the-Wings-of-a-Butterfly"
+    },
+    {
+      "title": "The Science vs Myth of Treadmill Running",
+      "url": "https://www.everand.com/podcast/1104148188/The-Science-vs-Myth-of-Treadmill-Running"
+    },
+    {
+      "title": "Episode 100: Unsolved Problems in Science: In this special celebratory 100th episode, I discuss six major unsolved problems in science: the P vs NP problem in computer science, the mystery of dark matter in physics, the existence of the island of stability in chemistry, the historical occurre...",
+      "url": "https://www.everand.com/podcast/448069097/Episode-100-Unsolved-Problems-in-Science-In-this-special-celebratory-100th-episode-I-discuss-six-major-unsolved-problems-in-science-the-P-vs-NP-pr"
+    },
+    {
+      "title": "Measure for Measure",
+      "url": "https://www.everand.com/podcast/1078186444/Measure-for-Measure"
+    },
+    {
+      "title": "Wendy Zukerman talks werewolf tomatoes, overdosing on placebos, and snapping necks: <p>Wendy Zukerman from Gimlet's <a href=\"https://gimletmedia.com/shows/science-vs\">Science Vs.</a> joins Weirdest Thing this week. The weirdest things we learned range from a man falling unconscious after taking too many placebo pills, to why the tomato's",
+      "url": "https://www.everand.com/podcast/418909510/Wendy-Zukerman-talks-werewolf-tomatoes-overdosing-on-placebos-and-snapping-necks"
+    },
+    {
+      "title": "Rossifari Zoo News 8.6.26 - The Science VS Edition",
+      "url": "https://www.everand.com/podcast/1070759077/Rossifari-Zoo-News-8-6-26-The-Science-VS-Edition"
+    },
+    {
+      "title": "How Bats Break Science",
+      "url": "https://www.everand.com/podcast/660186980/How-Bats-Break-Science"
+    },
+    {
+      "title": "Deploy The Quantum Science!",
+      "url": "https://www.everand.com/podcast/1055379126/Deploy-The-Quantum-Science"
+    },
+    {
+      "title": "Madrid 2026: Highlights días 1 y 2",
+      "url": "https://www.everand.com/podcast/1090173445/Madrid-2026-Highlights-dias-1-y-2"
+    },
+    {
+      "title": "135: Boundary Work in Science -- Thomas Gieryn (Part 1)",
+      "url": "https://www.everand.com/podcast/1010296393/135-Boundary-Work-in-Science-Thomas-Gieryn-Part-1"
+    },
+    {
+      "title": "Hangovers: What Really Helps?",
+      "url": "https://www.everand.com/podcast/636491045/Hangovers-What-Really-Helps"
+    },
+    {
+      "title": "Alcohol: Time to Put a Cork in It?",
+      "url": "https://www.everand.com/podcast/634881174/Alcohol-Time-to-Put-a-Cork-in-It"
+    },
+    {
+      "title": "Let's...science...AGAIN!",
+      "url": "https://www.everand.com/podcast/653488771/Let-s-science-AGAIN"
+    },
+    {
+      "title": "Keith O’Rourke | The Logic of Statistics: Keith O'Rourke | The Logic of Statistics Dr. Keith O'Rourke talks about the logical reasoning behind statistical modeling. Topics include mathematical vs scientific reasoning, whether science has become too stats focused, and vice versa. Watch it on....",
+      "url": "https://www.everand.com/podcast/589045567/Keith-O-Rourke-The-Logic-of-Statistics-Keith-O-Rourke-The-Logic-of-Statistics-Dr-Keith-O-Rourke-talks-about-the-logical-reasoning-behind-statist"
+    },
+    {
+      "title": "Are the public ready to move beyond the science vs faith conflict? Nick Spencer & Katherine Mathieson: Katherine Mathieson, director of the Royal Institution and Nick Spencer of Theos discuss the recent report 'Science and Religion: Moving away from the shallow end', which surveyed the British public's attitudes towards science and faith. They explo...",
+      "url": "https://www.everand.com/podcast/591161049/Are-the-public-ready-to-move-beyond-the-science-vs-faith-conflict-Nick-Spencer-Katherine-Mathieson-Katherine-Mathieson-director-of-the-Royal-Inst"
+    },
+    {
+      "title": "Listen to Science Vs in Spanish!",
+      "url": "https://www.everand.com/podcast/653491499/Listen-to-Science-Vs-in-Spanish"
+    },
+    {
+      "title": "Weight Loss Meds: Is Ozempic a Miracle Drug?",
+      "url": "https://www.everand.com/podcast/633216277/Weight-Loss-Meds-Is-Ozempic-a-Miracle-Drug"
+    },
+    {
+      "title": "#308: Live Podcast Audit: Jeremy Enns Diagnoses What’s Holding Creator Science Back: Jeremy Enns on killer podcast concepts, show premises, and what separates shows that grow from shows that stall",
+      "url": "https://www.everand.com/podcast/1048901018/308-Live-Podcast-Audit-Jeremy-Enns-Diagnoses-What-s-Holding-Creator-Science-Back-Jeremy-Enns-on-killer-podcast-concepts-show-premises-and-what-s"
+    },
+    {
+      "title": "Science of Attraction, Compatibility & Romance | Dr. Paul Eastwick: Dr. Paul Eastwick, PhD, is a professor of psychology at the University of California, Davis, and a leading expert on the modern science of mate selection in humans.",
+      "url": "https://www.everand.com/podcast/1053824265/Science-of-Attraction-Compatibility-Romance-Dr-Paul-Eastwick-Dr-Paul-Eastwick-PhD-is-a-professor-of-psychology-at-the-University-of-Californ"
+    },
+    {
+      "title": "Personality Tests: Who Are You Really?",
+      "url": "https://www.everand.com/podcast/690526933/Personality-Tests-Who-Are-You-Really"
+    },
+    {
+      "title": "124. Weinerville: \"Brain Swap\" VS The Tick: \"Tick VS Science\"",
+      "url": "https://www.everand.com/podcast/1052229421/124-Weinerville-Brain-Swap-VS-The-Tick-Tick-VS-Science"
+    },
+    {
+      "title": "S 918: The Calories vs Hormones Debate: A Framework Based on Labs, Biofeedback, and Lifestyle First",
+      "url": "https://www.everand.com/podcast/1057693603/S-918-The-Calories-vs-Hormones-Debate-A-Framework-Based-on-Labs-Biofeedback-and-Lifestyle-First"
+    },
+    {
+      "title": "Science vs Plausibility with Dr Harvey Risch",
+      "url": "https://www.everand.com/podcast/617902639/Science-vs-Plausibility-with-Dr-Harvey-Risch"
+    },
+    {
+      "title": "The War That Never Was: Science vs. Faith – Prof. Lawrence M. Principe: Prof. Lawrence M. Principe argues that the supposed “war” between science and faith is largely a modern myth, constructed in the late 19th century by figures like John William Draper and Andrew Dickson White for personal, political, and ideological...",
+      "url": "https://www.everand.com/podcast/1007568320/The-War-That-Never-Was-Science-vs-Faith-Prof-Lawrence-M-Principe-Prof-Lawrence-M-Principe-argues-that-the-supposed-war-between-science-and"
+    },
+    {
+      "title": "Andrew Huberman on Supplements, the Covid Lab Leak Theory and more",
+      "url": "https://www.everand.com/podcast/677060078/Andrew-Huberman-on-Supplements-the-Covid-Lab-Leak-Theory-and-more"
+    },
+    {
+      "title": "Science of Reading Essentials: The Science of learning",
+      "url": "https://www.everand.com/podcast/1041225524/Science-of-Reading-Essentials-The-Science-of-learning"
+    },
+    {
+      "title": "#301: How To Stop Limiting Yourself (Backed By Science) with Nir Eyal: How to turn your limiting beliefs into liberating beliefs.",
+      "url": "https://www.everand.com/podcast/1026160329/301-How-To-Stop-Limiting-Yourself-Backed-By-Science-with-Nir-Eyal-How-to-turn-your-limiting-beliefs-into-liberating-beliefs"
+    },
+    {
+      "title": "Does Tylenol cause autism?: Donald Trump and RFK Jr. seem convinced that it does. But our friends at Science Vs say the data is far more complicated.",
+      "url": "https://www.everand.com/podcast/928746139/Does-Tylenol-cause-autism-Donald-Trump-and-RFK-Jr-seem-convinced-that-it-does-But-our-friends-at-Science-Vs-say-the-data-is-far-more-complicated"
+    },
+    {
+      "title": "#391 - “You’re WRONG” YouTube’s #1 Skeptic Confronts Danny | Professor Dave",
+      "url": "https://www.everand.com/podcast/1032000611/391-You-re-WRONG-YouTube-s-1-Skeptic-Confronts-Danny-Professor-Dave"
+    },
+    {
+      "title": "Caffeine: How Much is Too Much?",
+      "url": "https://www.everand.com/podcast/688568933/Caffeine-How-Much-is-Too-Much"
+    },
+    {
+      "title": "Trump vs. Science: are we screwed? ft. Dr. Nikki Maphis",
+      "url": "https://www.everand.com/podcast/943369346/Trump-vs-Science-are-we-screwed-ft-Dr-Nikki-Maphis"
+    },
+    {
+      "title": "How This Podcast Could Fail",
+      "url": "https://www.everand.com/podcast/1017758990/How-This-Podcast-Could-Fail"
+    },
+    {
+      "title": "NBA Tanking, Pat Riley’s Mindset, and Science vs. Religion",
+      "url": "https://www.everand.com/podcast/1008650185/NBA-Tanking-Pat-Riley-s-Mindset-and-Science-vs-Religion"
+    },
+    {
+      "title": "Fighting Misinformation With Science Journalism",
+      "url": "https://www.everand.com/podcast/565217255/Fighting-Misinformation-With-Science-Journalism-Host-Emily-Kwong-talks-to-Science-Vs-about-their-decision-to-combat-misinformation-on-Spotify"
+    },
+    {
+      "title": "King, Warrior, Magician, Lover: The Value of Archetypes | The Mike Hill Series | Episode 10 (WiM165): Mike Hill joins for me for a multi-episode exploration of the masterful book “Lila: An Inquiry Into Morals” written by best-selling author Robert Pirsig. This book may be one of the most undervalued ever written, as it proposes an alternative interpretati",
+      "url": "https://www.everand.com/podcast/567858341/King-Warrior-Magician-Lover-The-Value-of-Archetypes-The-Mike-Hill-Series-Episode-10-WiM165"
+    },
+    {
+      "title": "461: Erik Vance | The Curious Science of the Suggestible You: Science writer Erik Vance joins us to discuss his book Suggestible You: The Curious Science of Your Brain&apos;s Ability to Deceive, Transform, and Heal.",
+      "url": "https://www.everand.com/podcast/558959486/461-Erik-Vance-The-Curious-Science-of-the-Suggestible-You-Science-writer-Erik-Vance-joins-us-to-discuss-his-book-Suggestible-You-The-Curious-Scie"
+    },
+    {
+      "title": "Ketamine: How Special is Special K?",
+      "url": "https://www.everand.com/podcast/641168206/Ketamine-How-Special-is-Special-K"
+    },
+    {
+      "title": "Ayahuasca: WTF is up with DMT?",
+      "url": "https://www.everand.com/podcast/692400650/Ayahuasca-WTF-is-up-with-DMT"
+    }
+  ],
+  "selectors": {
+    "card": "article[data-e2e=\"cell\"]",
+    "title": "[data-e2e=\"title\"]",
+    "link": "a[href*=\"/podcast\"]",
+    "next": "[aria-label=\"next\"]"
+  },
+  "limitations": "Observed once in ordinary guest browser; browser extension was not installed for this test. This does not demonstrate hosted Windows access or challenge bypass, guarantee future accessibility, or prove that listed content is freely downloadable. Publisher RSS or official freely downloadable source still required for each downloading task.",
+  "reference_urls": [
+    "https://developer.chrome.com/docs/extensions/develop/concepts/activeTab",
+    "https://support.scribd.com/hc/en-us/articles/47040289862420-Which-books-require-an-unlock",
+    "https://support.scribd.com/hc/en-us/articles/47042390664596-Getting-started-with-Everand"
+  ],
+  "pageHeading": "1 - 40 of 18,387 results for \"Science Vs\"",
+  "extractor_verification": {
+    "source": "browser-extension/projection.mjs",
+    "sha256": "16408ad71f3921eb9229dc0ee435dfdabcec41f962c4ab2b91fadbeec0ed5917",
+    "method": "The collectVisiblePage(expectedUrl) function was copied from the source and executed in the documented read-only live DOM evaluation, omitting the export keyword and comments and wrapping a call to collectVisiblePage(location.href). It was not executed by an installed extension and no data was sent to a local bridge.",
+    "status": "ready",
+    "cardCount": 40,
+    "paginationText": "1 - 40 of 18387 results",
+    "hasNextPage": true,
+    "queryPage": "Science Vs, page 1",
+    "notes": "All 40 cards and their order matched the earlier visible DOM inspection. The exact function normalized invisible formatting/whitespace on card title 30 and converted displayed pagination heading to a numeric summary. All URLs were previously observed. This test does not establish extension installation, extension UI, or localhost transmission."
+  }
+}

@@ -42,6 +42,9 @@ $$('[data-t]').forEach(el=>{if(!en[el.dataset.t])en[el.dataset.t]=el.textContent
 let state={jobs:[],settings:{language:'en',theme:'light',folder:'',globalPaused:false},samples:[],logs:[],speed:0},token='',lang='en',filter={kind:'status',value:'all'},selected=new Set(),tab='general',mode='url',lastState='',toastTimer,polling=false;
 let queuePage=0;const QUEUE_PAGE_SIZE=200;
 let podData=null,podSelection=new Set(),podPage=0,podGeneration=0,podLoading=false,podAdding=false,pickedImages=[],imageAdding=false;
+Object.assign(en,{podSearchSourceBrowser:'Ordinary browser (extension)',podHandoffInstructions:'Install the bundled unpacked extension once using chrome://extensions or edge://extensions (Developer mode → Load unpacked). Open the search below in a signed-out ordinary browser, click the extension, paste the code and send the visible results. Only public titles/links are transferred; no account or private data. If Everand shows a challenge, stop.',podHandoffFolder:'Extension folder (Load unpacked)',podHandoffCode:'One-use pairing code (5 minutes)',podHandoffCopy:'Copy',podHandoffOpen:'Open public Everand search',podHandoffWaiting:'Waiting for the visible browser results…',podHandoffExpired:'Pairing expired. Start a new browser search.',podHandoffCopied:'Copied. Paste into the extension or folder picker.',podHandoffCopyManual:'Select and copy the field manually.',podHandoffSource:'User-transferred public Everand browser listing(s); independent RSS verification required.',podHandoffListing:'User-transferred public browser listing · RSS availability unchecked'});
+Object.assign(ar,{podSearchSourceBrowser:'المتصفّح العاديّ (إضافة)',podHandoffInstructions:'ثبّت الإضافة المُرفقة مرّةً واحدةً عبر chrome://extensions أو edge://extensions (وضع المطوّر ← تحميل الإضافة غير المضغوطة). افتح البحث أدناه في متصفّح عاديّ دون تسجيل دخول، ثم اضغط الإضافة وألصق الرمز وأرسل النتائج الظاهرة. تُنقَل العناوين والروابط العامّة فقط، دون حساب أو بيانات خاصّة. إذا ظهر اختبار الوصول في Everand فتوقّف.',podHandoffFolder:'مجلّد الإضافة (تحميل غير مضغوط)',podHandoffCode:'رمز ربط للاستخدام مرّةً واحدةً (5 دقائق)',podHandoffCopy:'نسخ',podHandoffOpen:'فتح البحث العامّ في Everand',podHandoffWaiting:'بانتظار نتائج المتصفّح الظاهرة…',podHandoffExpired:'انتهت صلاحيّة رمز الربط. ابدأ بحثًا جديدًا بالمتصفّح.',podHandoffCopied:'تَمّ النسخ. ألصق النصّ في الإضافة أو مُنتقي المجلّد.',podHandoffCopyManual:'حدِّد النصّ وانسخه يدويًّا.',podHandoffSource:'نتائج Everand العامّة المنقولة من متصفّح المستخدم؛ يلزم التحقّق المستقلّ من RSS.',podHandoffListing:'إدراج عامّ من متصفّح المستخدم · لم تُفحَص إتاحة RSS'});
+let podHandoffToken=null;
 let podSearchData=null,podSearchGeneration=0,podSearchLoading=false,podSearchSelectedIndex=null,podPreviewSource='',podPreviewEverandObserved=false;
 const t=key=> (lang==='ar'?ar[key]:en[key])||key;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -154,7 +157,7 @@ function syncPodcastControls(){
   $('#podcastSearchQuery').disabled=busy;
   $('#podcastSearchKind').disabled=busy;
   $('#podcastSearchSource').disabled=busy;
-  const directoryOnly=$('#podcastSearchSource').value==='directory';
+  const directoryOnly=['directory','browser'].includes($('#podcastSearchSource').value);
   $('#podcastSearchVisibleOption').hidden=directoryOnly;
   $('#podcastSearchVisible').disabled=busy||directoryOnly;
   $('#podcastSearchVisibleHint').hidden=directoryOnly||!$('#podcastSearchVisible').checked;
@@ -171,16 +174,16 @@ function syncPodcastControls(){
   status.title=data?.everandSearchStatus==='unavailable'&&typeof data.catalogueDetail==='string'?localizedMessage(data.catalogueDetail.slice(0,300)):'';
 
   const hasResults=!!data?.results.length, unavailable=data?.everandSearchStatus==='unavailable';
-  const onlyDirectory=data?.source==='directory';
+  const onlyDirectory=data?.source==='directory',browserHandoff=data?.everandSearchStatus==='browser-handoff';
   const observed=data?.results.filter(catalogueObserved).length??0, independent=(data?.results.length??0)-observed;
-  const sourceNote=onlyDirectory?t('podSearchDirectoryMode'):data?.everandSearchStatus==='public-listings-observed'?(observed?observed+' '+t('podSearchCatalogueCount'):t('podSearchCatalogueOtherKind')):data?.everandSearchStatus==='empty'?t('podSearchCatalogueEmpty'):unavailable?t('podSearchUnavailable'):'';
+  const sourceNote=browserHandoff?t('podHandoffSource'):onlyDirectory?t('podSearchDirectoryMode'):data?.everandSearchStatus==='public-listings-observed'?(observed?observed+' '+t('podSearchCatalogueCount'):t('podSearchCatalogueOtherKind')):data?.everandSearchStatus==='empty'?t('podSearchCatalogueEmpty'):unavailable?t('podSearchUnavailable'):'';
   const noResultsKey=unavailable||data?.partial===true?'podSearchIncompleteEmpty':'podSearchNoResults';
   const catalogueTotal=Number.isSafeInteger(data?.catalogueTotal)&&data.catalogueTotal>=0?data.catalogueTotal:null;
-  status.textContent=podSearchLoading?t('podSearching'):data?[
+  status.textContent=podSearchLoading?t(podHandoffToken?'podHandoffWaiting':'podSearching'):data?[
     hasResults?data.results.length+' '+t('podSearchPageResults'):t(noResultsKey),
     sourceNote,
     unavailable?catalogueDiagnostic(data.catalogueStatus):'',
-    independent&&!onlyDirectory?independent+' '+t('podSearchDirectoryCount')+'. '+t('podSearchDirectoryFallback'):'',
+    independent&&!onlyDirectory&&!browserHandoff?independent+' '+t('podSearchDirectoryCount')+'. '+t('podSearchDirectoryFallback'):'',
     catalogueTotal!==null?catalogueTotal+' '+t('podSearchCatalogueTotal'):'',
     data.partial===true?t('podSearchPartial'):''
   ].filter(Boolean).join(' · '):'';
@@ -205,7 +208,13 @@ function clearPodcastPreview(){
   $('#podcastAuthorized').checked=false;
   renderPodcastSearchResults();
 }
+function dismissPodcastHandoff(){
+  const token=podHandoffToken;podHandoffToken=null;
+  $('#podcastHandoffPanel').hidden=true;$('#podcastHandoffCode').value='';$('#podcastHandoffFolder').value='';$('#podcastHandoffOpen').removeAttribute('href');$('#podcastHandoffStatus').textContent='';
+  if(token)api('/api/browser-handoff-cancel',{token}).catch(()=>{});
+}
 function clearPodcastSearch(){
+  dismissPodcastHandoff();
   podSearchGeneration++;podSearchData=null;podSearchLoading=false;$('#podcastSearchJump').value='1';delete $('#podcastSearchJump').dataset.currentPage;
   $('#podcastSearchList').replaceChildren();$('#podcastSearchResults').hidden=true;$('#podcastEverandSearchLink').hidden=true;$('#podcastEverandSearchLink').removeAttribute('href');
   syncPodcastControls();
@@ -243,7 +252,7 @@ function renderPodcastSearchResults(){
     if(hit.kind==='episode'){const d=new Date(hit.date||'');published=Number.isNaN(d.getTime())?t('podSearchDateUnknown'):d.toLocaleDateString(lang==='ar'?'ar-SA-u-ca-gregory':'en-GB',{timeZone:'UTC'})}
     metadata.textContent=[t(resultKind),hit.kind==='episode'&&hit.show!==hit.title?hit.show:'',hit.publisher?(hit.directoryMatchStatus==='title-only-hint'?t('podSearchPublisherHint'):t('podcastPublisher'))+': '+hit.publisher:t('podSearchPublisherUnknown'),published].filter(Boolean).join(' · ');
     const provenance=document.createElement('small');provenance.className='muted';provenance.dir='auto';
-    provenance.textContent=[hit.provider?t('podSearchProvider')+': '+hit.provider:'',t(catalogueObserved(hit)?'podSearchListingObserved':'podSearchListingUnverified')].filter(Boolean).join(' · ');
+    provenance.textContent=[hit.provider?t('podSearchProvider')+': '+hit.provider:'',t(hit.catalogueStatus==='user-browser-observed'?'podHandoffListing':catalogueObserved(hit)?'podSearchListingObserved':'podSearchListingUnverified')].filter(Boolean).join(' · ');
     body.append(title,metadata,provenance);
     const source=document.createElement('a');source.className='result-source';source.target='_blank';source.rel='noopener noreferrer';source.textContent=t('podSearchOpenSource');
     if(setSafePublicLink(source,hit.sourceUrl))body.append(source);
@@ -256,14 +265,29 @@ function renderPodcastSearchResults(){
 async function searchPodcasts(page=1){
   if(podAdding||podLoading||podSearchLoading||!Number.isSafeInteger(page)||page<1||page>POD_SEARCH_MAX_PAGE)return;
   const query=$('#podcastSearchQuery').value.trim(),kind=$('#podcastSearchKind').value,source=$('#podcastSearchSource').value;
-  const visible=source!=='directory'&&$('#podcastSearchVisible').checked;
+  const visible=!['directory','browser'].includes(source)&&$('#podcastSearchVisible').checked;
   if(podSearchData&&podSearchData.query===query&&podSearchData.kind===kind&&podSearchData.source===source&&podSearchData.visible===visible&&page!==podSearchData.page){podSearchGeneration++;clearPodcastPreview()}
   else resetPodcast();
   $('#podcastUrl').value='';
   if(query.length<2||query.length>200||/https?:\/\/|www\./i.test(query)){$('#podcastError').textContent=t('podSearchInvalid');return}
   const generation=podSearchGeneration;podSearchLoading=true;syncPodcastControls();
   try{
-    const r=await api('/api/podcast-search',{query,kind,page,source,visible});
+    let r;
+    if(source==='browser'){
+      const handoff=await api('/api/browser-handoff-start',{query,kind,page});
+      if(generation!==podSearchGeneration||!$('#podcastDialog').open){if(handoff.token)api('/api/browser-handoff-cancel',{token:handoff.token}).catch(()=>{});return}
+      if(typeof handoff.token!=='string'||typeof handoff.code!=='string'||typeof handoff.extensionFolder!=='string'||!setSafePublicLink($('#podcastHandoffOpen'),handoff.pageUrl))throw Error(t('podSearchBadResponse'));
+      podHandoffToken=handoff.token;$('#podcastHandoffCode').value=handoff.code;$('#podcastHandoffFolder').value=handoff.extensionFolder;
+      $('#podcastHandoffPanel').hidden=false;$('#podcastHandoffStatus').textContent=t('podHandoffWaiting');syncPodcastControls();
+      while(generation===podSearchGeneration&&$('#podcastDialog').open){
+        await new Promise(resolve=>setTimeout(resolve,1000));
+        if(generation!==podSearchGeneration||!$('#podcastDialog').open)return;
+        const status=await api('/api/browser-handoff-status',{token:handoff.token});
+        if(status.status==='ready'){r=status.result;break}
+        if(status.status!=='pending')throw Error(t('podHandoffExpired'));
+      }
+      if(!r)return;
+    }else r=await api('/api/podcast-search',{query,kind,page,source,visible});
     if(generation!==podSearchGeneration||!$('#podcastDialog').open)return;
     if(typeof r.ticket!=='string'||!r.ticket||!Array.isArray(r.results))throw Error(t('podSearchBadResponse'));
     const seen=new Set();
@@ -275,7 +299,7 @@ async function searchPodcasts(page=1){
     })};
     renderPodcastSearchResults();
   }catch(e){if(generation===podSearchGeneration)$('#podcastError').textContent=localizedMessage(e.message)}
-  finally{if(generation===podSearchGeneration){podSearchLoading=false;syncPodcastControls()}}
+  finally{if(generation===podSearchGeneration){dismissPodcastHandoff();podSearchLoading=false;syncPodcastControls()}}
 }
 async function previewPodcastSearchResult(index){
   if(podAdding||podLoading||podSearchLoading||!podSearchData?.ticket)return;
@@ -320,6 +344,13 @@ async function previewPodcast(){
 $('#podcast').onclick=showPodcast;
 $('#menuPodcasts').onclick=showPodcast;
 $('#podcastPreviewBtn').onclick=previewPodcast;
+async function copyHandoffField(id){
+  const input=$(id);try{await navigator.clipboard.writeText(input.value);$('#podcastHandoffStatus').textContent=t('podHandoffCopied')}
+  catch(e){input.focus();input.select();$('#podcastHandoffStatus').textContent=t('podHandoffCopyManual')}
+}
+$('#podcastHandoffCopy').onclick=()=>copyHandoffField('#podcastHandoffCode');
+$('#podcastHandoffCopyFolder').onclick=()=>copyHandoffField('#podcastHandoffFolder');
+$('#podcastHandoffCancel').onclick=()=>clearPodcastSearch();
 $('#podcastSearchBtn').onclick=()=>searchPodcasts();
 $('#podcastSearchPrev').onclick=()=>{if(podSearchData?.hasPrevious===true)searchPodcasts(podSearchData.page-1)};
 $('#podcastSearchNext').onclick=()=>{if(podSearchData?.hasNext===true)searchPodcasts(podSearchData.page+1)};
@@ -334,7 +365,7 @@ $('#podcastSearchJump').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.prev
 
 $('#podcastSearchQuery').oninput=()=>{$('#podcastUrl').value='';resetPodcast()};
 $('#podcastSearchKind').onchange=()=>{$('#podcastUrl').value='';resetPodcast()};
-$('#podcastSearchSource').onchange=()=>{$('#podcastUrl').value='';if($('#podcastSearchSource').value==='directory')$('#podcastSearchVisible').checked=false;resetPodcast()};
+$('#podcastSearchSource').onchange=()=>{$('#podcastUrl').value='';if(['directory','browser'].includes($('#podcastSearchSource').value))$('#podcastSearchVisible').checked=false;resetPodcast()};
 $('#podcastSearchVisible').onchange=()=>{$('#podcastUrl').value='';resetPodcast()};
 $('#podcastUrl').oninput=resetPodcast;
 $('#podcastSearchQuery').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();searchPodcasts()}};

@@ -1,3 +1,10 @@
+# 0.6.11 verification scope
+
+- Actual public signed-out Chrome search, 40 visible listings for Science Vs, using the same read-only extractor; see tests/evidence/everand-browser-handoff-observation.json. This is a live observation, not proof of worldwide coverage/free downloads.
+- Backend integration and extension fixture replay, strict pairing and public-card schema; exact live DOM evidence and local transport fixture are distinct.
+- Windows EXE GUI subsystem=2 and no attached console verified at frozen and installed self-tests (release requires positive reports); normal engine startup, duplicate lock and graceful shutdown checked separately.
+- Current release workflow is the authoritative source of build/test results. No claim of passing a test until the corresponding report succeeds.
+
 # v0.6.10 verification
 
 The additional ordinary Chromium diagnostic on Windows observed exactly `Client Challenge` as the public document title on both the direct search and public podcasts landing route (HTTP 200, zero visible articles). This is not a successful catalogue response. The independent cloud browser normal public search remained accessible, including the all-language filter, distinct pages and Arabic results. The correction explicitly detects the challenge and validates the first-page canonical URL observed without page=1; no access bypass is attempted. The release includes the redacted diagnostic and separate live projection evidence.

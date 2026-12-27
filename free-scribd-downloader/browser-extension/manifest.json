@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Free Scribd Downloader – Public Podcast Companion",
+  "description": "Send visible public Everand podcast search results to your local Free Scribd Downloader, on your explicit click only.",
+  "version": "1.0.0",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": {"default_title": "Free Scribd Downloader – Public Podcast Companion", "default_popup": "popup.html"},
+  "content_security_policy": {"extension_pages":"script-src 'self'; object-src 'none'; base-uri 'none';"}
+}
