@@ -7,7 +7,7 @@ import hashlib, io, re, unicodedata
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 from documents import checked_url, fetch, Unavailable, TemporaryFailure
-from everand_discovery import discover, MetadataUnavailable
+from everand_discovery import discover, discover_directory_candidate, MetadataUnavailable
 MAX_AUDIO_BYTES=150*1024*1024
 MAX_FEED_BYTES=20*1024*1024
 TED_FEED='https://feeds.acast.com/public/shows/ttd'
@@ -94,7 +94,9 @@ def list_feed(value,transport=fetch):
             # Prior independent TED mapping is retained only when the public
             # Everand catalogue did not provide usable metadata. Never trust
             # arbitrary descriptive slugs or fall back after identity conflict.
-            source,feed,single,known=resolve_feed(url)
+            try:source,feed,single,known=resolve_feed(url)
+            except Unavailable:
+                return discover_directory_candidate(url,transport,public_podcast_url,read_feed)
     else:
         source,feed,single,known=resolve_feed(url)
     result=read_feed(feed,transport)

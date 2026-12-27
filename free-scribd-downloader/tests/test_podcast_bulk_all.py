@@ -142,6 +142,80 @@ class PodcastBulkTests(unittest.TestCase):
         with self.assertRaises(Unavailable):
             self.preview(music_only)
 
+    def test_cross_feed_identity_and_provenance(self):
+        old=feed_fixture(1)
+        old['title']='TED Talks Daily';old['publisher']='TED'
+        old['feed']='https://feeds.acast.com/public/shows/ttd'
+        first=self.all(self.preview(old)['ticket'])
+        self.assertEqual(len(first['ids']),1)
+        # The newly discovered, canonical directory feed is a distinct URL,
+        # but normalized show and publisher plus GUID/title/date corroborate
+        # the same episode even when the CDN enclosure URL has changed.
+        new={**old,'title':'TED Talks Daily!','publisher':'ted',
+             'feed':'https://feeds.acast.com/public/shows/67587e77c705e441797aff96',
+             'episodes':[{**old['episodes'][0],'url':'https://publisher.example/changed.mp3'}],
+             'matchedEpisodeSamples':3,'showSource':'https://www.everand.com/podcast-show/414106971',
+             'episodeSource':'https://www.everand.com/podcast/1','directoryPublisher':'TED',
+             'episodeDateVerified':False}
+        preview=self.preview(new)
+        result=self.all(preview['ticket'])
+        self.assertEqual((len(result['ids']),result['duplicates']),(0,1))
+        # Even matching show/publisher and GUID/title cannot be used alone
+        # when the published date and enclosure URL differ.
+        new['episodes']=[{**new['episodes'][0],'date':'Wed, 02 Dec 2026 08:00:00 GMT',
+                          'url':'https://publisher.example/episode-next-day.mp3'}]
+        preview=self.preview(new)
+        result=self.all(preview['ticket'])
+        self.assertEqual((len(result['ids']),result['duplicates']),(1,0))
+        job=self.manager.snapshot()['jobs'][-1]
+        for key in ('matchedEpisodeSamples','showSource','episodeSource','directoryPublisher','episodeDateVerified'):
+            self.assertEqual(preview[key],new[key])
+            self.assertEqual(job['podcast'][key],new[key])
+        # Unrelated GUID, same title/date, and different enclosure stays distinct.
+        unrelated={**new,'feed':'https://publisher.example/another-feed',
+                   'episodes':[{**old['episodes'][0],'guid':'independent-guid',
+                                'url':'https://publisher.example/independent.mp3'}]}
+        result=self.all(self.preview(unrelated)['ticket'])
+        self.assertEqual((len(result['ids']),result['duplicates']),(1,0))
+        # Same enclosure URL corroborates the same episode across verified
+        # matching show metadata even if GUID/date no longer matches.
+        same_url={**new,'feed':'https://publisher.example/alias-feed',
+                  'episodes':[{**old['episodes'][0],'guid':'changed-guid','date':''}]}
+        result=self.all(self.preview(same_url)['ticket'])
+        self.assertEqual((len(result['ids']),result['duplicates']),(0,1))
+        # A different publisher prevents the cross-feed URL match.
+        other={**same_url,'publisher':'Different Publisher'}
+        result=self.all(self.preview(other)['ticket'])
+        self.assertEqual((len(result['ids']),result['duplicates']),(1,0))
+
+    def test_unverified_candidate_requires_distinct_identity_confirmation(self):
+        fixture={**feed_fixture(3),'identityConfirmationRequired':True,
+                 'mappingNote':'Directory candidate only; Everand numeric ID not independently verified.'}
+        preview=self.preview(fixture)
+        self.assertIs(preview['identityConfirmationRequired'],True)
+        ticket=preview['ticket']
+        common=(ticket,[0],str(self.root),True,True)
+        cases=(
+            lambda: self.manager.add_podcasts(*common),
+            lambda: self.manager.add_podcasts(ticket,None,str(self.root),True,True,all_episodes=True),
+            lambda: self.manager.add_podcasts(*common,identity_confirmed='true'),
+            lambda: self.manager.add_podcasts(ticket,[0],str(self.root),False,True,identity_confirmed=True),
+        )
+        for invalid in cases:
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                invalid()
+        self.assertEqual(self.manager.snapshot()['jobs'],[])
+        first=self.manager.add_podcasts(*common,identity_confirmed=True)
+        self.assertEqual(len(first['ids']),1)
+        rest=self.manager.add_podcasts(ticket,None,str(self.root),True,True,
+                                       all_episodes=True,identity_confirmed=True)
+        self.assertEqual((len(rest['ids']),rest['duplicates']),(2,1))
+        for j in self.manager.snapshot()['jobs']:
+            self.assertIs(j['podcast']['identityConfirmed'],True)
+            self.assertIs(j['podcast']['identityConfirmationRequired'],True)
+            self.assertNotIn('identityVerified',j['podcast'])
+            self.assertIn('not independently verified',j['podcast']['mappingNote'])
+
     def test_loopback_api_accepts_all_flag_without_indices(self):
         fixture = feed_fixture(201)
         server = make_server(self.manager)
@@ -171,6 +245,19 @@ class PodcastBulkTests(unittest.TestCase):
             self.assertEqual(len(result['ids']), 201)
             self.assertTrue(all(j['status']=='Paused' for j in self.manager.snapshot()['jobs']))
             self.assertEqual(post('/api/action', {'action': 'remove', 'ids': result['ids']})['count'], 201)
+            with patch('manager.list_feed', return_value={**fixture,'identityConfirmationRequired':True}):
+                candidate=post('/api/podcast-preview', {'url': fixture['source']})
+            payload['ticket']=candidate['ticket']
+            self.assertIs(candidate['identityConfirmationRequired'],True)
+            with self.assertRaises(HTTPError) as identity_missing:
+                post('/api/podcast-add',payload)
+            self.assertEqual(identity_missing.exception.code,400)
+            with self.assertRaises(HTTPError) as identity_bad:
+                post('/api/podcast-add',{**payload,'identityConfirmed':'true'})
+            self.assertEqual(identity_bad.exception.code,400)
+            result=post('/api/podcast-add',{**payload,'identityConfirmed':True})
+            self.assertEqual(len(result['ids']),201)
+            self.assertTrue(all(j['podcast']['identityConfirmed'] is True for j in self.manager.snapshot()['jobs']))
         finally:
             server.shutdown()
             server.server_close()

@@ -2,10 +2,12 @@
 from __future__ import annotations
 import copy, json, os, threading, time, uuid, subprocess, sys
 from pathlib import Path
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from documents import *
 from official_sources import request_for, catalog, acquire_official
 from discovery import DiscoveryUnavailable
-from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES
+from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES, norm as podcast_norm
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -13,6 +15,22 @@ TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
 MAX_PODCAST_EPISODES=10_000
 MAX_PODCAST_SELECTION=100
 MAX_QUEUE_HISTORY=20_000
+PODCAST_PROVENANCE=('discoveryMethod','feedTruncated','matchedEpisodeSamples','showSource',
+                    'episodeSource','directoryPublisher','episodeDateVerified','identityConfirmationRequired')
+
+def podcast_alias_key(spec):
+    # A publisher can expose the same show under different public RSS URLs.
+    # Across feeds, a shared GUID alone is insufficient. Require the episode
+    # title and a successfully parsed publication date as well.
+    guid=spec.get('guid')
+    title=podcast_norm(str(spec.get('title') or ''))
+    if not guid or not title:return None
+    try:
+        dt=parsedate_to_datetime(spec.get('date') or '')
+        published=(dt.astimezone(timezone.utc) if dt.tzinfo else dt).date().isoformat()
+    except (TypeError,ValueError,OverflowError):
+        return None
+    return guid,title,published
 
 def fixture_pdf():
     stream=b'BT /F1 21 Tf 60 740 Td (Free Scribd Downloader - Local test document) Tj 0 -35 Td /F1 12 Tf (Original sample content. No external source.) Tj ET'
@@ -85,11 +103,12 @@ class TransferManager:
             while len(self.podcast_previews)>=3:self.podcast_previews.pop(next(iter(self.podcast_previews)))
             self.podcast_previews[ticket]=(now+900,result)
         return {**{k:result[k] for k in ('title','publisher','feed','mappingNote','excludedMusic')},
-                **{k:result[k] for k in ('discoveryMethod','feedTruncated') if k in result},
+                **{k:result[k] for k in PODCAST_PROVENANCE if k in result},
                 'ticket':ticket,'total':len(episodes),'bulkTotal':len(episodes),'knownBytes':known_bytes,'unknownSizes':unknown_sizes,
                 'episodes':[{'index':i,'bulkEligible':True,**{k:ep[k] for k in ('title','date','length')}} for i,ep in enumerate(episodes)]}
-    def add_podcasts(self,ticket,indices,folder,authorized,paused=False,*,all_episodes=False):
+    def add_podcasts(self,ticket,indices,folder,authorized,paused=False,*,all_episodes=False,identity_confirmed=False):
         if authorized is not True:raise ValueError('Confirm that these are authorized public spoken-word podcast downloads.')
+        if type(identity_confirmed) is not bool:raise ValueError('Invalid podcast identity confirmation.')
         if type(all_episodes) is not bool or (all_episodes and indices is not None):
             raise ValueError('Choose all episodes or selected episodes, not both.')
         if not isinstance(ticket,str) or (not all_episodes and
@@ -101,6 +120,9 @@ class TransferManager:
             cached=self.podcast_previews.get(ticket)
             if not cached or cached[0]<=time.monotonic():raise ValueError('RSS preview expired. Refresh it before adding episodes.')
             result=cached[1];episodes=result['episodes']
+            identity_required=result.get('identityConfirmationRequired') is True
+            if identity_required and identity_confirmed is not True:
+                raise ValueError('Confirm the displayed podcast candidate identity before adding episodes.')
             if all_episodes:
                 if not 1<=len(episodes)<=MAX_PODCAST_EPISODES:raise ValueError('Podcast feed exceeds the 10,000-episode limit.')
                 indices=range(len(episodes))
@@ -109,22 +131,32 @@ class TransferManager:
                 if any(i<0 or i>=len(episodes) for i in indices):raise ValueError('Invalid episode selection.')
             # Index existing jobs and stage the full addition in one transaction.
             # Duplicate entries do not consume capacity or create redundant downloads.
-            existing=[j['podcast'] for j in self.jobs if j['sourceType']=='podcast'
-                      and j.get('podcast',{}).get('feed')==result['feed']
-                      and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'}]
-            guids={s['guid'] for s in existing if s.get('guid')}
-            urls={s['url'] for s in existing if s.get('url')}
+            guids=set();urls=set();alias_keys=set();alias_urls=set()
+            show=podcast_norm(str(result['title'] or ''));publisher=podcast_norm(str(result['publisher'] or ''))
+            for j in self.jobs:
+                if j['sourceType']!='podcast' or j['status'] in {'Failed','Unavailable','Cancelled','Partial'}:continue
+                spec=j.get('podcast',{})
+                if spec.get('feed')==result['feed']:
+                    if spec.get('guid'):guids.add(spec['guid'])
+                    if spec.get('url'):urls.add(spec['url'])
+                elif (show and publisher and podcast_norm(str(spec.get('show') or ''))==show
+                      and podcast_norm(str(spec.get('publisher') or ''))==publisher):
+                    key=podcast_alias_key(spec)
+                    if key:alias_keys.add(key)
+                    if spec.get('url'):alias_urls.add(spec['url'])
             staged=[];duplicates=0
             for i in indices:
                 ep=episodes[i]
                 if ep.get('bulkEligible') is False or ep.get('music') is True:
                     raise ValueError('Episode is not eligible for public spoken-word downloads.')
-                if ep['guid'] in guids or ep['url'] in urls:
+                if (ep['guid'] in guids or ep['url'] in urls or ep['url'] in alias_urls
+                        or (alias_keys and podcast_alias_key(ep) in alias_keys)):
                     duplicates+=1;continue
                 guids.add(ep['guid']);urls.add(ep['url'])
                 id=uuid.uuid4().hex
                 spec={**ep,'feed':result['feed'],'publisher':result['publisher'],'show':result['title'],'mappingNote':result['mappingNote']}
-                if result.get('discoveryMethod'):spec['discoveryMethod']=result['discoveryMethod']
+                spec.update({k:result[k] for k in PODCAST_PROVENANCE if k in result})
+                if identity_required:spec['identityConfirmed']=True
                 j={'id':id,'source':result['source'],'sourceType':'podcast','title':safe_name(ep['title']),'formats':['mp3'],'category':'Podcasts','folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':ep['length'],'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[],'formatErrors':{},'logs':[],'retryAt':0,'podcast':spec}
                 staged.append(j)
             if len(self.jobs)+len(staged)>MAX_QUEUE_HISTORY:raise ValueError('Queue history capacity is 20,000; remove old records.')

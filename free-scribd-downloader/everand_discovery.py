@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 import json
 import re
 import unicodedata
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit, unquote
 from documents import checked_url, Unavailable, TemporaryFailure
 
 EVERAND_HOSTS={'everand.com','www.everand.com'}
@@ -134,15 +134,16 @@ class CatalogueHTML(HTMLParser):
             raise Unavailable('Conflicting public Everand episode dates.')
         self.samples[id]={'title':title,'date':day or (old or {}).get('date')}
     def result(self,expected):
-        if not self.identity or not self.h1:raise MetadataUnavailable('Everand did not publish identifiable public catalogue metadata.')
         if any(route(i)!=expected for i in self.identity):
             raise Unavailable('Everand canonical metadata does not match the requested numeric catalogue ID.')
+        if not self.identity or not self.h1:raise MetadataUnavailable('Everand did not publish identifiable public catalogue metadata.')
         names={normal(x):x for x in self.h1}
         if len(names)!=1:raise Unavailable('Conflicting public Everand catalogue titles.')
         title=next(iter(names.values()))
         # Primary visible H1 is independently corroborated by Open Graph title.
         # Some episode pages append descriptions to secondary OG tags.
-        if not self.og_titles or not any(normal(t)==normal(title) or t.startswith(title+' | ') or
+        if not self.og_titles:raise MetadataUnavailable('Everand did not publish corroborating Open Graph metadata.')
+        if not any(normal(t)==normal(title) or t.startswith(title+' | ') or
             t.startswith(title+' - Podcast | ') for t in self.og_titles):
             raise Unavailable('Everand Open Graph and visible title do not agree.')
         if len(self.dates)>1 and expected[0]=='episode':
@@ -192,8 +193,8 @@ def publisher_in_page(publisher,show):
     if any(publisher_agrees(name,a) for a in show['authors']):return True
     return len(name.split())>=2 and ' '+name+' ' in ' '+normal(show['description'])+' '
 
-def apple_candidates(title,transport,validate_feed):
-    query='https://itunes.apple.com/search?'+urlencode({'term':title,'media':'podcast','entity':'podcast','limit':50})
+def apple_rows(title,transport,entity='podcast'):
+    query='https://itunes.apple.com/search?'+urlencode({'term':title,'media':'podcast','entity':entity,'limit':50})
     def validate_directory(v):
         u=urlsplit(checked_url(v))
         if u.hostname!='itunes.apple.com' or u.path!='/search':raise ValueError('Unexpected podcast directory redirect.')
@@ -204,8 +205,11 @@ def apple_candidates(title,transport,validate_feed):
     try:rows=json.loads(data).get('results',[])
     except (ValueError,AttributeError,TypeError) as ex:raise Unavailable('Podcast directory response was not valid JSON.') from ex
     if not isinstance(rows,list):raise Unavailable('Podcast directory response was not valid JSON.')
+    return rows[:50]
+
+def apple_candidates(title,transport,validate_feed):
     found={}
-    for row in rows[:50]:
+    for row in apple_rows(title,transport):
         if not isinstance(row,dict) or normal(row.get('collectionName',''))!=normal(title):continue
         artist=row.get('artistName','')
         if not isinstance(artist,str) or not artist.strip():continue
@@ -240,6 +244,8 @@ def discover(value,transport,validate_feed,read_feed):
             if normal(sample['title'])!=normal(episode['title']) or (sample['date'] and episode['date'] and sample['date']!=episode['date']):
                 raise Unavailable('Everand episode metadata disagrees with the parent catalogue entry.')
             episode={**episode,'date':episode['date'] or sample['date']}
+        if not episode['date']:
+            raise Unavailable('Everand did not publish the requested episode release date; a title-only match is not downloaded.')
     direct={}
     for candidate in show['rss']:
         try:direct[validate_feed(candidate)]=None
@@ -284,3 +290,83 @@ def discover(value,transport,validate_feed,read_feed):
         raise Unavailable('No unique corroborated public publisher RSS and requested episode were found. Unverified matches are not downloaded.')
     result=next(iter(verified.values()))
     return result
+
+def url_title_hint(value):
+    """User-provided URL slug is a search hint, NEVER an identity proof."""
+    if route(value) is None:raise ValueError('Use a public Everand catalogue URL.')
+    path=urlsplit(value).path
+    m=ROUTE.fullmatch(path)
+    rest=path[m.end(2):].strip('/') if m else ''
+    hint=normal(unquote(rest))
+    if not hint or len(hint)>500 or not re.search(r'\D',hint):
+        raise Unavailable('Everand public metadata is unavailable and the URL has no searchable title hint.')
+    return hint
+
+def episode_directory_candidates(hint,transport,validate_feed):
+    # Public episode search works without credentials. A long Everand URL slug
+    # can include part of the description after the title. Search bounded full/
+    # leading phrases, but accept only exact normalized title or a >=4-word
+    # title at the start of the complete slug. Nothing establishes Everand ID.
+    words=hint.split()
+    if len(words)<4:raise Unavailable('The episode URL title hint is too short to propose a unique match.')
+    limits=(5,8,16) if len(words)>12 else (len(words),8,5)
+    phrases=list(dict.fromkeys(' '.join(words[:n]) for n in limits))
+    found={}
+    for phrase in phrases:
+        for row in apple_rows(phrase,transport,entity='podcastEpisode'):
+            if not isinstance(row,dict) or row.get('wrapperType')!='podcastEpisode':continue
+            title=row.get('trackName','');show=row.get('collectionName','');day=parsed_date(row.get('releaseDate',''))
+            if not isinstance(title,str) or not isinstance(show,str) or not day or not normal(show):continue
+            name=normal(title)
+            if len(name.split())<4 or not (hint==name or hint.startswith(name+' ')):continue
+            try:feed=validate_feed(row.get('feedUrl',''))
+            except (ValueError,TypeError):continue
+            key=(normal(show),name,day,feed)
+            found[key]={'title':title,'show':show,'date':day,'feed':feed}
+        # Each public query can return up to 50 results. Stop on any matching
+        # candidates: this is an expressly unconfirmed recommendation, not a
+        # proof of identity. If several matches are returned, do not select one.
+        if found:break
+    if len(found)!=1:
+        raise Unavailable('No unique dated public directory episode matches this URL title hint.')
+    return next(iter(found.values()))
+
+def discover_directory_candidate(value,transport,validate_feed,read_feed):
+    """Offer an unconfirmed candidate after missing public Everand metadata.
+
+    This result must be gated by an independent, explicit user confirmation at
+    the queue boundary. Neither directory title matching nor RSS identity proves
+    that the numeric Everand ID refers to the candidate.
+    """
+    requested=route(value)
+    hint=url_title_hint(value)
+    episode=None
+    if requested[0]=='episode':
+        episode=episode_directory_candidates(hint,transport,validate_feed)
+        requested_show=episode['show']
+        candidates=apple_candidates(requested_show,transport,validate_feed)
+        # Episode search lacks publisher in some records; correlate the same
+        # public feed with the show's directory publisher before reading RSS.
+        if episode['feed'] not in candidates:
+            raise Unavailable('The directory episode feed has no matching public show directory publisher.')
+        candidates={episode['feed']:candidates[episode['feed']]}
+    else:
+        requested_show=hint
+        candidates=apple_candidates(hint,transport,validate_feed)
+    if len(candidates)!=1:
+        raise Unavailable('The URL title hint did not identify exactly one public publisher directory feed.')
+    url,artist=next(iter(candidates.items()))
+    result=read_feed(url,transport)
+    if normal(result['title'])!=normal(requested_show) or not publisher_agrees(artist,result['publisher']):
+        raise Unavailable('The proposed directory feed title or publisher does not agree with the RSS.')
+    episodes=result['episodes']
+    if episode:
+        episodes=[ep for ep in episodes if matches_sample(episode,ep)]
+        if len(episodes)!=1:
+            raise Unavailable('The proposed directory episode does not match exactly one public RSS title and release date.')
+    return {**result,'source':value,'episodes':episodes,'discoveryMethod':'directory-title-unconfirmed',
+        'mappingNote':('Everand public catalogue identity was unavailable. This is a title-hint candidate from the public podcast directory; '
+                       'RSS title and publisher match'+('; exact episode title and release date match the directory' if episode else '')+
+                       '. The numeric Everand ID is NOT verified. Explicitly confirm the candidate identity before downloading.'),
+        'identityConfirmationRequired':True,'matchedEpisodeSamples':0,'directoryPublisher':artist,
+        'showSource':'','episodeDateVerified':False,'directoryEpisodeDateVerified':bool(episode)}

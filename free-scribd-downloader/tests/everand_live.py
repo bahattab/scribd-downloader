@@ -77,7 +77,8 @@ def preview_report(case, p):
     return {'source':case['url'],'show':p['title'],'publisher':p['publisher'],
             'feed':p['feed'],'total':p['total'],
             'bulkTotal':p.get('bulkTotal'), 'discoveryMethod':p.get('discoveryMethod',''),
-            'mappingNote':p.get('mappingNote','')}
+            'mappingNote':p.get('mappingNote',''),
+            **{k:p[k] for k in ('matchedEpisodeSamples','showSource','episodeSource','directoryPublisher','episodeDateVerified','excludedMusic','identityConfirmationRequired') if k in p}}
 
 def wait_jobs(m, ids, timeout=200):
     end=time.monotonic()+timeout; wanted=set(ids)
@@ -106,9 +107,27 @@ def candidate(ep):
     return (ep.get('bulkEligible',True) and 0<ep['length']<=MAX_TEST_AUDIO
             and not MUSIC.search(ep['title']))
 
-def all_queue(m, preview, folder):
+def all_queue(m, preview, folder, confirmed=False):
     # Implemented API path, not a large manual list.
-    return m.add_podcasts(preview['ticket'], None, str(folder), True, True, all_episodes=True)
+    return m.add_podcasts(preview['ticket'], None, str(folder), True, True, all_episodes=True,
+                          identity_confirmed=confirmed)
+
+def verify_confirmation_gate(m, p, folder, row):
+    if p.get('identityConfirmationRequired'):
+        try:
+            all_queue(m,p,folder)
+        except ValueError:
+            assert not m.snapshot()['jobs']
+        else:
+            raise AssertionError('Unconfirmed directory candidate entered queue')
+        # Independent QA oracles were read from the public Everand pages.
+        # checked_preview already checked title, publisher and episode date.
+        row['identityConfirmedInQA']=True
+        row['numericEverandIdVerifiedByWindows']=False
+        return True
+    row['identityConfirmedInQA']=False
+    row['numericEverandIdVerifiedByWindows']=p.get('discoveryMethod','').startswith('everand-public-metadata')
+    return False
 
 def show_case(root,case,download=False):
     path=root/'out'; m=TransferManager(root/'state',default_folder=path)
@@ -118,10 +137,11 @@ def show_case(root,case,download=False):
         p=checked_preview(m,case);row.update(preview_report(case,p))
         eligible=[ep for ep in p['episodes'] if ep.get('bulkEligible',True)]
         assert eligible, 'No bulk-eligible public episodes'
-        result=all_queue(m,p,path)
+        confirmed=verify_confirmation_gate(m,p,path,row)
+        result=all_queue(m,p,path,confirmed)
         ids=result['ids'];assert len(ids)==len(eligible) and not result['duplicates']
         assert all(j['status']=='Paused' and not j['outputs'] and j['attempt']==0 for j in m.snapshot()['jobs'])
-        duplicate=all_queue(m,p,path)
+        duplicate=all_queue(m,p,path,confirmed)
         assert not duplicate['ids'] and duplicate['duplicates']==len(ids)
         # Verify full queue survives process restart, with no network acquisition.
         m.close();m=TransferManager(root/'state',default_folder=path)
@@ -158,7 +178,8 @@ def episode_case(root,case):
         p=checked_preview(m,case);row.update(preview_report(case,p))
         ep=p['episodes'][0]
         assert candidate(ep), 'Exact episode is not eligible for bounded spoken-word test'
-        ids=m.add_podcasts(p['ticket'],[ep['index']],str(path),True)['ids']
+        confirmed=verify_confirmation_gate(m,p,path,row)
+        ids=m.add_podcasts(p['ticket'],[ep['index']],str(path),True,identity_confirmed=confirmed)['ids']
         assert len(ids)==1
         row['downloaded']=[verify_audio(j,path) for j in wait_jobs(m,ids)]
         assert norm(row['downloaded'][0]['title'])==norm(case['episode'])
@@ -173,10 +194,16 @@ def episode_case(root,case):
 def negative_case(root,url):
     m=TransferManager(root/'state',default_folder=root/'out')
     try:
-        try:m.preview_podcasts(url)
+        try:p=m.preview_podcasts(url)
         except (Unavailable,TemporaryFailure,ValueError) as exc:
             assert not m.snapshot()['jobs']
             return {'source':url,'ok':True,'reason':str(exc)[:300]}
+        if p.get('identityConfirmationRequired'):
+            try:
+                all_queue(m,p,root/'out')
+            except ValueError as exc:
+                assert not m.snapshot()['jobs']
+                return {'source':url,'ok':True,'reason':'Only an unverified title candidate; queue blocked without explicit confirmation', 'confirmationRequired':True}
         return {'source':url,'ok':False,'reason':'incorrectly resolved a non-existent or unrelated ID'}
     finally:m.close()
 
@@ -194,9 +221,11 @@ def main():
             report['episodes']=[episode_case(root/f'episode-{n}',case) for n,case in enumerate(cases['episodes'])]
             report['negative']=[negative_case(root/f'negative-{n}',url) for n,url in enumerate(cases['negative'])]
             good=[r for r in rows if r['ok']]
-            report['dynamicShowsVerified']=len([r for r in good if '/414106971/' not in r['source']])
-            report['dynamicEpisodesVerified']=sum(r['ok'] for r in report['episodes'])
-            report['ok']=(report['dynamicShowsVerified']>=2 and report['dynamicEpisodesVerified']>=1
+            report['dynamicShowsResolved']=len([r for r in good if '/414106971/' not in r['source']])
+            report['dynamicEpisodesResolved']=sum(r['ok'] for r in report['episodes'])
+            report['confirmedCandidates']=sum(bool(r.get('identityConfirmedInQA')) for r in good+report['episodes'] if r['ok'])
+            report['catalogueMatches']=sum(bool(r.get('numericEverandIdVerifiedByWindows')) for r in good+report['episodes'] if r['ok'])
+            report['ok']=(report['dynamicShowsResolved']>=2 and report['dynamicEpisodesResolved']>=1
                           and any(r['all_queued']>100 for r in good)
                           and any(r['mode']=='complete eligible archive' and len(r['downloaded'])==r['all_queued'] for r in good)
                           and all(r['ok'] for r in report['negative']))

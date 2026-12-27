@@ -20,6 +20,12 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - name: Real uncatalogued Everand public feed and all-queue discovery
         run: python tests/everand_live.py --report qa/everand-live.json --har qa/everand-live.har
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: everand-preflight
+          path: free-scribd-downloader/qa/everand-*
+          if-no-files-found: error
       - uses: actions/setup-node@v4
         if: always()
         with:
@@ -27,6 +33,7 @@ jobs:
       - name: REA inspect redacted actual response observations
         if: always()
         continue-on-error: true
+        timeout-minutes: 2
         run: |
           $capture = (Resolve-Path qa/everand-live.har).Path
           & npx --yes rea-agents@6.7.0 inspect-web-network-capture $capture har --format json | Out-File -Encoding utf8 qa/everand-rea.json
@@ -34,6 +41,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: everand-preflight
-          path: free-scribd-downloader/qa/everand-*
-          if-no-files-found: error
+          name: everand-rea
+          path: free-scribd-downloader/qa/everand-rea.json
+          if-no-files-found: warn

@@ -64,7 +64,7 @@ def make_server(manager, port=0):
                     v=json.loads(self.body(800000 if p=='/api/action' else 250000));
                     if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False))
                     elif p=='/api/podcast-preview':result=manager.preview_podcasts(v.get('url'))
-                    elif p=='/api/podcast-add':result=manager.add_podcasts(v.get('ticket'),v.get('indices'),v.get('folder',''),v.get('authorized'),v.get('paused',False),all_episodes=v.get('all',False))
+                    elif p=='/api/podcast-add':result=manager.add_podcasts(v.get('ticket'),v.get('indices'),v.get('folder',''),v.get('authorized'),v.get('paused',False),all_episodes=v.get('all',False),identity_confirmed=v.get('identityConfirmed',False))
                     elif p=='/api/demo':result=manager.add([],v.get('formats',['pdf','docx','txt']),'Local samples',v.get('folder',''),True,local=('Local test document.pdf',fixture_pdf()))
                     elif p=='/api/action':result={'count':manager.action(v.get('action'),v.get('ids'),v.get('value'))}
                     elif p=='/api/settings':result=manager.update_settings(v)
