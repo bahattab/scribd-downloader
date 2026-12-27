@@ -207,7 +207,7 @@ def main():
     report={'ok':False,'mode':'fixture-replay; installed Chromium extension with real extension-origin HTTP; simulated toolbar activation/tab APIs; not live Everand','checks':{}}
     try:
         with tempfile.TemporaryDirectory(prefix='fsd-browser-handoff-') as scratch:run(args,Path(scratch),report)
-        report['ok']=len(report['checks'])==11 and all(report['checks'].values())
+        report['ok']=len(report['checks'])==12 and all(report['checks'].values())
     except Exception as exc:
         # Do not persist exception payloads that could contain one-use tokens.
         report['errorType']=type(exc).__name__
