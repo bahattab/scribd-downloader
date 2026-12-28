@@ -16,6 +16,10 @@ from queue_edit_smoke import Engine
 QUERY='Research Process'
 # v0.5 comparison document, and a short slideshow. Both appear for QUERY.
 WANTED={'scribd':'/document/493650750/','slideshare':'/72966554'}
+# Used only when search returns nothing, to show whether downloading works on
+# its own. The site still counts as failed.
+KNOWN={'scribd':{'url':'https://www.scribd.com/document/493650750/Research-Process','pages':11},
+       'slideshare':{'url':'https://www.slideshare.net/slideshow/research-process-72966554/72966554','pages':18}}
 FINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
 
 
@@ -57,10 +61,14 @@ def main():
                         entry.update(search=found['officialStatus'],results=len(found['results']),warnings=found['warnings'])
                         record=next((r for r in found['results'] if wanted in r['url']),None)
                         if record is None:
-                            page.keyboard.press('Escape');entry['error']='Expected result not returned.';continue
-                        row=page.locator('.content-result').filter(has=page.locator(f'a[href="{record["url"]}"]')).first
-                        row.locator('input').check();page.screenshot(path=shots/f'{site}-1-search.png')
-                        page.locator('#contentAddSelected').click();expect(page.locator('#links')).to_have_value(record['url'])
+                            entry['error']='Expected result not returned.'
+                            page.screenshot(path=shots/f'{site}-1-search.png')
+                            page.locator('[data-close=contentSearchDialog]').first.click()
+                            record=KNOWN[site];page.locator('#add').click();page.locator('#links').fill(record['url'])
+                        else:
+                            row=page.locator('.content-result').filter(has=page.locator(f'a[href="{record["url"]}"]')).first
+                            row.locator('input').check();page.screenshot(path=shots/f'{site}-1-search.png')
+                            page.locator('#contentAddSelected').click();expect(page.locator('#links')).to_have_value(record['url'])
                         page.locator('#jobFolder').fill(str(out))
                         for box in page.locator('input[name=fmt]').all():box.check()
                         page.locator('#submitAdd').click();expect(page.locator('#addDialog')).not_to_be_visible()
@@ -73,6 +81,7 @@ def main():
                                      formatErrors=job.get('formatErrors'),seconds=round(time.monotonic()-started,1))
                         page.wait_for_timeout(1500);page.screenshot(path=shots/f'{site}-2-queue.png')
                         if job['status']=='Completed':entry.update(check_files(job,record['pages']))
+                        entry['downloadOk']=entry['ok'];entry['ok']=entry['ok'] and 'error' not in entry
                     report['browserErrors']=errors
                     report['ok']=not errors and all(s['ok'] for s in report['sites'].values())
                     browser.close()

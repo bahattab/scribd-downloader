@@ -153,9 +153,6 @@ jobs:
           if ($desktop.windowless -ne $true -or $desktop.pe_subsystem -ne 2 -or $desktop.console_attached -ne $false) { throw "Installed engine is not verified windowless" }
           python tests/offline_windows_smoke.py --exe "$exe" --report qa/installed-offline-test.json --block-network
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Release gate: complete real downloads from both sites with the installed EXE.
-          python tests/page_engine_live.py --exe "$exe" --report qa/page-engine-installed.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/content_search_ui.py --exe "$exe" --report qa/content-search-ui.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/test_windowless.py --exe "$exe" --report qa/windowless-lifecycle.json
@@ -173,6 +170,9 @@ jobs:
           python tests/auto_image_ocr_ui.py --exe "$exe" --commit ${{ github.sha }} --report qa/auto-image-ocr-ui.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_smoke.py --exe "$exe" --screenshots qa/browser
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Release gate, last so that every other installed check still runs: complete real downloads from both sites with the installed EXE.
+          python tests/page_engine_live.py --exe "$exe" --report qa/page-engine-installed.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $uninstaller = Get-ChildItem $dir/unins*.exe | Select-Object -First 1
           $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru -Wait
