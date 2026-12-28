@@ -1,0 +1,11 @@
+{
+  "installedFullQA": false,
+  "buildAndREA": false,
+  "livePassed": false,
+  "sourceAllThree": false,
+  "installedAllThree": false,
+  "releaseApproval": false,
+  "sourceRealPlatformCapture": false,
+  "installedRealPlatformCapture": false,
+  "visibleFixturePassed": true
+}

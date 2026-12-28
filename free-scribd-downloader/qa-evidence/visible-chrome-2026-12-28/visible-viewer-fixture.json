@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "fixtureSource": "project-owned original HTML",
+  "platformCaptureVerified": false,
+  "pages": 2,
+  "orderedTextVerified": true,
+  "browserMode": "visible-chrome",
+  "visibleWindowObserved": true,
+  "ordinaryNavigationAttempted": true,
+  "httpStatus": 200
+}
