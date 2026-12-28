@@ -4,7 +4,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,unquote,parse_qs,quote
 from manager import ManagerClosed, TransferManager,fixture_pdf,MAX_SIZE
-from documents import safe_name
+from documents import safe_name, VERSION
 from content_search import search_public_content
 from image_import import images_to_pdf, MAX_IMAGE_COUNT, MAX_IMAGE_INPUT_BYTES
 from browser_handoff import BrowserHandoffs, extension_origin
@@ -12,7 +12,7 @@ from catalogue_browser import stop_owned_catalogue_browsers
 from clipboard_links import windows_clipboard_links, watch_clipboard
 from desktop_runtime import (RUNTIME_FILE, RuntimeLog, DesktopLeases, desktop_evidence, notify,
                              prepare_stdio, prove, verified_endpoint, write_endpoint, raise_clipboard_window)
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.16'
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
 
 def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
     token=secrets.token_urlsafe(32)

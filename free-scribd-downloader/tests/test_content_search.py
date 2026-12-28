@@ -1,6 +1,7 @@
+import json
 import unittest
 from urllib.parse import urlsplit
-from content_search import search_public_content, parse_official, parse_index, official_url
+from content_search import search_public_content, parse_official, parse_index, official_url, search_site_api
 from documents import Unavailable
 
 CARDS={
@@ -45,6 +46,32 @@ class ContentSearchTest(unittest.TestCase):
     def test_validate_query_and_platform(self):
         for args in [('x','all'),('test','invalid'),('a\nb','scribd')]:
             with self.assertRaises(ValueError):search_public_content(*args)
+
+class SiteApiTest(unittest.TestCase):
+    def test_site_results_keep_order_pages_and_author(self):
+        scribd={'results':{'documents':{'content':{'documents':[
+            {'reader_url':'https://www.scribd.com/document/2/Stages','title':'8 Stages','pageCount':11,'author':{'name':'A  B'}},
+            {'reader_url':'https://evil.org/document/3/x','title':'x'},
+            {'reader_url':'https://www.scribd.com/document/1/Other','title':'Other','pageCount':4,'author':None}]}}}}
+        slides={'data':{'search':{'slideshows':{'edges':[{'node':{'canonicalUrl':'https://www.slideshare.net/slideshow/deck/9','title':'Deck','totalSlides':18,'user':{'name':'C'}}},{'node':None}]}}}}
+        def transport(url,*args,**kwargs):
+            kwargs['url_validator'](url)
+            if 'scribd' in url:
+                self.assertIsNone(kwargs['post']);return json.dumps(scribd).encode(),'application/json',None,url
+            self.assertEqual(json.loads(kwargs['post'])['variables']['query'],'Research Process')
+            return json.dumps(slides).encode(),'application/json',None,url
+        rows=search_site_api('scribd','Research Process',lambda:None,transport)
+        self.assertEqual([(r['id'],r.get('pages'),r.get('author')) for r in rows],[('scribd:2',11,'A B'),('scribd:1',4,None)])
+        rows=search_site_api('slideshare','Research Process',lambda:None,transport)
+        self.assertEqual([(r['id'],r['pages'],r['author']) for r in rows],[('slideshare:9',18,'C')])
+        with self.assertRaises(Unavailable):search_site_api('scribd','test',lambda:None,lambda url,*a,**k:(b'<html>','text/html',None,url))
+    def test_api_first_then_search_page(self):
+        row={'id':'scribd:1','title':'Unrelated words','provider':'official','url':'u'}
+        found=search_public_content('Research','scribd',False,api=lambda *a:[row],renderer=lambda *a:self.fail('browser used'))['platforms'][0]
+        self.assertEqual((found['officialStatus'],found['browserStatus'],found['results']),('results','not-used',[row]))
+        def broken(*a):raise Unavailable('Unexpected search response.')
+        found=search_public_content('Research','scribd',False,api=broken,renderer=lambda *a:[row])['platforms'][0]
+        self.assertEqual((found['browserStatus'],len(found['results']),len(found['warnings'])),('completed',1,1))
 
 class RenderedSearchTest(unittest.TestCase):
     def test_actual_rendered_public_cards(self):

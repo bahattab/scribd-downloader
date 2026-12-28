@@ -7,6 +7,7 @@ from urllib.parse import urlsplit, urljoin, unquote, quote
 from email.message import Message
 from xml.etree import ElementTree as ET
 
+VERSION = '0.7.0'
 MAX_SIZE = 50 * 1024 * 1024
 EXTS = {'pdf','docx','txt','pptx'}
 FORMATS = {'pdf','docx','txt'}
@@ -110,7 +111,7 @@ class PinnedHTTPS(http.client.HTTPSConnection):
         try: self.sock=self._context.wrap_socket(conn,server_hostname=self.host)
         except BaseException: conn.close(); raise
 
-def fetch(url, check, progress, rate=0, *, max_size=MAX_SIZE, accept=None, url_validator=checked_url):
+def fetch(url, check, progress, rate=0, *, max_size=MAX_SIZE, accept=None, url_validator=checked_url, post=None):
     for _ in range(5):
         check();url=url_validator(url);p=urlsplit(url)
         # Resolve once and pin the selected public address; never follow private redirects.
@@ -121,8 +122,9 @@ def fetch(url, check, progress, rate=0, *, max_size=MAX_SIZE, accept=None, url_v
         address=next((ip for ip in addresses if ':' not in ip),addresses[0]); conn=PinnedHTTPS(p.hostname,address)
         try:
             path=quote(p.path or '/',safe="/%:@!$&'()*+,;=-._~")+('?' + quote(p.query,safe="%=&?/:+!$'()*;,.-_~") if p.query else '')
-            conn.request('GET',path,headers={'User-Agent':'Free-Scribd-Downloader/0.6.8','Accept':accept or 'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html,application/json,application/atom+xml','Accept-Encoding':'identity','Connection':'close'})
+            conn.request('GET' if post is None else 'POST',path,body=post,headers={**({'Content-Type':'application/json'} if post is not None else {}),'User-Agent':'Free-Scribd-Downloader/'+VERSION,'Accept':accept or 'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html,application/json,application/atom+xml','Accept-Encoding':'identity','Connection':'close'})
             res=conn.getresponse()
+            if post is not None and 300<=res.status<400:raise Unavailable('Unexpected redirect.')
             if res.status in (301,302,303,307,308):
                 loc=res.getheader('Location');
                 if not loc: raise Unavailable('Redirect without a destination.')

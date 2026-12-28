@@ -1,4 +1,12 @@
-# Free Scribd Downloader • 0.6.15
+# Free Scribd Downloader • 0.7.0
+## الإصدار 0.7.0 — عودة محرّك 0.5 وإصلاح البحث
+
+- **التنزيل من Scribd:** عاد محرّك الإصدار 0.5. يفتح البرنامج عارض المستند العامّ في متصفّح مؤقّت مخفيّ، ويحمّل الصفحات على دفعات من عشر، ثمّ يحفظها في PDF واحد يبقى نصّه قابلًا للتحديد. يعمل بمتصفّح Edge أو Chrome المثبَّت، ولا يحتاج إلى ChromeDriver.
+- **التنزيل من SlideShare:** تُجمع شرائح العرض بترتيبها وبأكبر مقاس معروض في PDF واحد، ويُؤخذ نصّ DOCX وTXT من النصّ المنشور مع العرض.
+- **متى يعمل المحرّك:** تلقائيًّا بعد البحث عن ملفّ أصليّ وعدم العثور عليه. أمّا خيار «تصدير الصفحات المعروضة مباشرةً» فيتجاوز ذلك البحث.
+- **البحث في المواقع:** يقرأ نتائج Scribd وSlideShare من خدمتَي البحث اللتين تستخدمهما صفحتا الموقعين، ويعرض عدد الصفحات واسم الناشر. لا يُفتح متصفّح إلّا إذا تعذّرت الخدمة.
+- **الحدود:** لا تسجيل دخول ولا كوكيز ولا حلّ لاختبارات التحقّق. ما لا يعرضه الموقع لزائر عاديّ لا يُنزَّل. إذا نقصت صفحة واحدة فلا يُحفظ أيّ ملفّ. الحدّ الأقصى 500 صفحة و50 MB. الناتج نسخة من الصفحات المعروضة، وليس الملفّ الأصليّ الذي رفعه الناشر.
+
 ## الإصدار 0.6.15 — اكتشاف صور الصفحات والتعرّف الضوئيّ
 
 في نافذة **Add Links**، اختر **Auto-discover downloadable page images + OCR** وحدّد العربيّة والإنجليزيّة أو إحداهما، واختر PDF وDOCX وTXT. أضِف رابط مستند Scribd أو عرض SlideShare أو فهرس صفحات HTML عامّ من الناشر. يبحث البرنامج في الاستجابة العامّة العاديّة فقط عن روابط تنزيل صور PNG/JPEG المُعلَنة والمُرقّمة، ويتحقّق من وجود الصفحات 1 إلى العدد المُعلَن دون تكرار أو نقص. لا يلتقط صور عارض المستندات أو المعاينات المُقيّدة، ولا يتجاوز تحدّي الوصول أو تسجيل الدخول.
@@ -99,11 +107,7 @@
 
 ## حدود Scribd
 
-البرنامج مجانيّ ولا يطلب تسجيل الدخول إلى Scribd. يدعم رابط تنزيل مباشر متاح علنًا، أو صفحة Scribd عادية تعرض رابط ملفّ صريحًا ومتاحًا للتنزيل، أو استيراد مستند حصلت عليه بصورة مشروعة. لا يستخدم واجهات غير معلنة أو مسار العرض المُضمّن لاستخراج المستندات غير المسموح بتنزيلها؛ لا يتجاوز اشتراكًا أو طلب دخول أو CAPTCHA. حسب مركز مساعدة Scribd، يحدّد الناشر ما يمكن تنزيله، ومعظم المستندات القابلة للتنزيل تتطلّب اشتراكًا: https://support.scribd.com/hc/en-us/articles/30718664900500-Downloading-documents-from-Scribd. عند غياب رابط تنزيل متاح تظهر حالة «غير متاح». إن كان الملفّ مسموحًا به عبر حسابك، استخدم زرّ التنزيل الرسميّ، ثم استورده للمعالجة.
-
-يدعم المحرّك أيضًا روابط التنزيل العامّة التي تُصرّح بنوع الملفّ أو سمة التنزيل وإن لم تحتوِ على امتداد. عند ظهور زرّ تنزيل دون رابط ملفّ عام، يُوضّح السبب بدل اعتبار الصفحة مستندًا.
-
-لا يوجد في الإصدار الحاليّ بحث شامل داخل فهرس Scribd؛ البحث في جدول مهامّك محلّيّ. لا يُدّعى أنّ كلّ مستند Scribd يمكن تنزيله بلا حساب. لا توجد آليّة تورنت، أو رفع للملفّات، أو مشاركة P2P.
+البرنامج مجانيّ ولا يطلب تسجيل الدخول. يبحث أوّلًا عن ملفّ أصليّ متاح علنًا، ثمّ يصدّر الصفحات التي يعرضها عارض Scribd العامّ. إذا رفض الموقع الطلب أو طلب التحقّق أو لم يعرض المستند، تظهر حالة «غير متاح» مع السبب. نزّل ما يحقّ لك تنزيله فقط، وراجع [شروط Scribd للتنزيل](https://support.scribd.com/hc/en-us/articles/30718664900500-Downloading-documents-from-Scribd).
 
 ## تنزيل البودكاست واستيراد الصور وعروض SlideShare (0.6.6)
 
@@ -158,26 +162,6 @@ python tests/browser_smoke.py --screenshots qa
 
 ## Engineering notes (English)
 
-The existing 0.5.0 repository was reviewed at commit `edd5ec3d7fe114e40246e77693d03964542950a5`. It provided a sequential desktop/web workflow, ephemeral jobs and PDF output. Version 0.6.4 is a self-contained successor with a Python scheduler and local browser-based desktop UI, preserving the project's Arabic filenames and safe duplicate handling. It deliberately uses explicit authorized download links rather than the earlier embed rendering worker. The app uses original branding and layout; the reference is [qBittorrent](https://github.com/qbittorrent/qBittorrent), not its BitTorrent engine or a replica of its interface.
+The existing 0.5.0 repository was reviewed at commit `edd5ec3d7fe114e40246e77693d03964542950a5`. It provided a sequential desktop/web workflow, ephemeral jobs and PDF output. Version 0.6.4 is a self-contained successor with a Python scheduler and local browser-based desktop UI, preserving the project's Arabic filenames and safe duplicate handling. Versions 0.6.x dropped the embed rendering worker; 0.7.0 restores it in `viewer_engine.py`, driven over the DevTools protocol instead of Selenium. The app uses original branding and layout; the reference is [qBittorrent](https://github.com/qbittorrent/qBittorrent), not its BitTorrent engine or a replica of its interface.
 
-Windows package runtime: embedded Python, pypdf, python-docx, the adjacent pinned official LibreOffice conversion engine with its app-local CRT, and the adjacent pinned Tesseract runtime. The Windows GUI uses the OS Edge/default browser. Developer/source mode requires Python 3.10+ and local conversion/OCR tools; PyInstaller is build-only. Tests use original/generated fixtures, not protected content. The Windows release workflow gates publishing on a native executable self-test, browser smoke test, real HTTPS fixture download, and installed-app test. The Scribd public-domain probe records success or unavailability separately; an unavailable probe does not mean Scribd downloading succeeded.
-
-
-## وضع التجميع الاحتياطيّ المستعاد من 0.5 (مرشّح غير منشور)
-يُجرّب البرنامج رابط الملفّ الأصليّ العامّ أوّلًا. إذا لم يُعلَن رابط ملفّ كامل في الصفحة العامّة العاديّة لـScribd أو SlideShare (أو رابط فهرس HTML مُعلن من الناشر)، يفحص **الاستجابة نفسها** بحثًا عن روابط تنزيل صور PNG/JPEG صريحة من الناشر، مُرقّمة دون تكرار من 1 إلى العدد الإجماليّ المُعلن. عند اكتمال قائمتها يجمع كلّ صفحة PDF في مجلّد مؤقّت بالترتيب وفق الجزء المحليّ من آليّة 0.5، مع OCR عربيّ وإنجليزيّ وتصدير PDF/DOCX/TXT. تُظهر تفاصيل المهمّة أنّ الناتج PDF مُنشأ من الصفحات، لا الملفّ الأصليّ. لا يتطلّب Selenium أو Node.js أو ChromeDriver؛ تستخدم حزمة Windows محرّك OCR المُضمّن.
-
-لا يُفعّل المسار عند رفض HTTP أو فشل التنزيل المباشر لملفّ معلن، أو عند غياب قائمة الصفحات المتاحة صراحةً، أو وجود مطالبة بالاشتراك أو التحقّق. لا يُستخدم عارض embed أو الصور المخفيّة أو أيّ تعديل لقيود الطباعة. لا تُحفَظ نسخة ناقصة. انظر [المصدر التاريخيّ](https://github.com/bahattab/scribd-downloader/blob/b643a60177f6265d70677f8f177e063d17ba3ed7/free-scribd-downloader/upstream/scribd-downloader.py) و [التقرير](DOWNLOAD-REVIEW-0616.md).
-
-## 0.6.16 قيد الاختبار — البحث الموحّد في المواقع الثلاثة
-- افتح «البحث في المواقع» واكتب عنوان المستند أو موضوعه، واختر Scribd أو SlideShare أو Everand أو المواقع الثلاثة. تعرض النتائج العامّة المطابقة (حتى 30 نتيجة لكلّ موقع) ومصدرها، ويمكن فتح المصدر، أو تحديد المستندات والعروض وإضافتها إلى قائمة التنزيل دفعةً واحدة.
-- إذا لم تُظهر الصفحة الرسميّة العامّة نتائج، يمكن استخدام فهرس Bing العامّ ثمّ فهرس DuckDuckGo العامّ عند غياب المطابقات، وهو خيار يمكن إيقافه. يُرسل هذا الخيار عبارة البحث إلى مزوّد البحث، وتُميّز نتائجه صراحةً عن الكتالوج الرسميّ. لا يضمن شمول جميع محتويات المواقع، ولا يعني ظهور نتيجة أنّ تنزيلها مجانيّ.
-- يفتح اختيار برنامج أو حلقة بودكاست خيارات التنزيل من RSS العامّ، وتُعرَض الكتب الإلكترونيّة والصوتيّة كمراجع قابلة للفتح فقط.
-- خيار «طباعة عارض Scribd المصرّح بها (0.5)» يستخدم آليّة الطباعة العاديّة من المتصفّح، عند وجود ملفّ PDF أصليّ مجانيّ التنزيل للمستند نفسه، ويقارن عدد الصفحات والنصّ وترتيبهما قبل الحفظ. لا يتجاوز قيود الموقع.
-- ما زال هذا الإصدار في فرع الاختبار؛ لم يُنشَر ولم يَجتز شرط التنزيل المباشر من الموقعين.
-
-
-### البحث في Chrome المرئيّ — مرشّح 0.6.16
-- الخيار الافتراضيّ «استخدام Google Chrome المرئيّ» يفتح Chrome المستقرّ المُثبَّت على الجهاز في نافذة عاديّة بمُلفّ تعريف مؤقّت غير مسجَّل الدخول. لا يستعمل ملفات تعريف المستخدم أو جلساته. عند اختيار المواقع الثلاثة، تظهر نافذة لكلّ موقع بالتتابع.
-- إذا لم يبدأ Chrome أو لم تظهر نافذة Windows مرئيّة، لا يرجع هذا الخيار إلى متصفّح مخفيّ أو طلب HTTP بديل للكتالوج الرسميّ. يُعرض سبب التعذّر. يمكن للمستخدم اختيار فهرس مستقلّ أو فتح رابط البحث الرسميّ بنفسه. لا يُحلّ أيّ تحدٍّ أمنيّ آليًّا.
-- وضع طباعة العارض المصرّح بها (0.5) يستخدم Chrome المرئيّ أيضًا. يشترط للطبعة التقليديّة إثبات إتاحة الأصل وتطابق الصفحات قبل حفظ PDF. يظلّ وضع جمع صور الصفحات المُعلَنة كاملةً من الناشر وOCR مستقلًّا ولا يشترط ملفًّا أصليًّا كاملًا. لا يُلتقط محتوى معاينة محميّ أو غير مكتمل.
-- Chrome نفسه ليس ضمن حزمة البرنامج؛ مكتبات التحويل وOCR تُضمَّن عند البناء الكامل للويندوز. لا يُنشَر المرشّح قبل التحقّق الحيّ من النتائج الفعليّة المُلائمة والمصرّح بها.
+Windows package runtime: embedded Python, pypdf, python-docx, the adjacent pinned official LibreOffice conversion engine with its app-local CRT, and the adjacent pinned Tesseract runtime. The Windows GUI uses the OS Edge/default browser. Developer/source mode requires Python 3.10+ and local conversion/OCR tools; PyInstaller is build-only. Tests use original/generated fixtures, not protected content. The Windows release workflow gates publishing on a native executable self-test, browser smoke test, real HTTPS fixture download, and installed-app test. `tests/page_engine_live.py` searches Scribd and SlideShare in the installed app, downloads one complete document from each, and compares its pages with the count that the site reports. A release is not published unless both succeed.

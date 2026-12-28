@@ -1,3 +1,5 @@
+> سجلّ تاريخيّ لمرشّح 0.6.16 الذي لم يُنشر. حلّ محلّه [الإصدار 0.7.0](CHANGELOG.md).
+
 # Unreleased 0.6.16 candidate (not a published release)
 
 Base: v0.6.15 / 1057b1145087e5844e4b650bd6bafd29655f4ff4.

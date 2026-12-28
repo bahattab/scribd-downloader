@@ -1,3 +1,7 @@
+# 0.7.0 verification scope
+
+`tests/page_engine_live.py` drives the real app window: it searches Scribd and SlideShare for "Research Process", queues a result from each, and checks that the PDF has as many non-empty pages as the site reports and that DOCX and TXT contain its text. It runs on the source and on the installed EXE, and both sites must pass before a release. `tests/test_viewer_engine.py` covers page order, a missing page, refused documents and human checks with local fixtures. It replaces the tests of the 0.6.16 viewer print, which was removed. Two sites and a few documents were tested; that does not prove that every document works.
+
 # 0.6.15 verification scope
 
 Required gates: source unit tests (including real local OCR, English and Arabic models present), real anonymous public project-owned HTML index and reverse-ordered numbered PNG pages (English and Arabic), validation of searchable PDFs and recognized text sidecars in DOCX/TXT; refusal of a missing page; installed Windows GUI test using only the index URL; previously published 0.6.14 image-only, clipboard, category and platform regression checks; REA packaged-app/installer artifact inspection, installation and uninstall. Platform direct-discovery probes are reported separately; failure or absence of a public complete index is not claimed as successful platform download. The independent test images are not representations of any protected viewer or book.

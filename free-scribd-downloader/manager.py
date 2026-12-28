@@ -13,7 +13,8 @@ from clipboard_links import public_input_url
 from remote_images import normalize_image_urls, acquire_image_pdf, acquire_image_ocr
 from image_discovery import image_source_url, discover_image_pages, image_manifest_from_response
 from ocr_pipeline import OCR_LANGUAGES
-from legacy_viewer import viewer_document_url, acquire_viewer_export
+from legacy_viewer import viewer_document_url
+from viewer_engine import export_pages, page_source, is_challenge
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -484,17 +485,21 @@ class TransferManager:
                         stop=threading.Event();self.running[j['id']]=(stop,'Paused');j.update(status='Resolving',started=time.time(),progress=0,attempt=j['attempt']+1,speed=0,message='');self.log(j,'Resolving document source');self.save();threading.Thread(target=self.work,args=(j,stop),daemon=True).start()
                 self.samples.append({'time':time.time(),'speed':sum(j['speed'] for j in self.jobs if j['status']=='Downloading')});self.samples=self.samples[-60:]
             time.sleep(.5)
+    def _export_pages(self,j,check,update):
+        def page_progress(n,total):
+            update(status='Downloading',progress=round(85*n/total),message=f'Pages exported: {n}/{total}.')
+        data,title,text,evidence=export_pages(j['source'],check,page_progress,self.settings['rate'])
+        if j['outputs'] and j.get('viewerEvidence')!=evidence:
+            raise Unavailable('The document changed since earlier output; remove and re-add it.')
+        update(acquisitionMethod='page-export',viewerEvidence=evidence)
+        with self.lock:self.log(j,f"Exported all {evidence['pages']} displayed pages; generated PDF, not the original file.");self.save()
+        return data,'pdf',title,text
     def _acquire_mode(self,j,mode,check,progress,update):
         ocr_text=None
         if mode=='local':
             data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
         elif mode=='legacy_viewer':
-            data,kind,title,proof=acquire_viewer_export(j['source'],check,progress,self.settings['rate'])
-            if j['outputs'] and j.get('viewerEvidence',{}).get('generatedSha256')!=proof.get('generatedSha256'):
-                raise Unavailable('The viewer print changed since the previous output.')
-            update(acquisitionMethod='legacy-authorized-viewer',viewerEvidence=proof)
-            with self.lock:
-                self.log(j,'Browser print created. Completeness not yet verified.');self.save()
+            return self._export_pages(j,check,update)
         elif mode in {'imageurls','image_auto'}:
             spec=None
             if mode=='image_auto':
@@ -534,6 +539,10 @@ class TransferManager:
             # complete set of anonymous page downloads on the same HTML.
             # Do not try this after HTTP denial, a failed file transfer,
             # authentication, preview, or a security challenge.
+            # Scribd and SlideShare pages without such files use the v0.5
+            # page engine, which saves only a complete set of displayed pages.
+            if j['outputs'] and j.get('acquisitionMethod')=='page-export':
+                return self._export_pages(j,check,update)
             prior_legacy=j.get('acquisitionMethod')=='legacy-public-pages'
             try:
                 data,kind,title=self.acquirer(j['source'],check,progress,self.settings['rate'])
@@ -546,6 +555,11 @@ class TransferManager:
                 try:
                     spec=image_manifest_from_response(no_link.source,no_link.final,no_link.html,no_link.mime,check)
                 except Unavailable as index_error:
+                    try:page_source(no_link.source)
+                    except ValueError:pass
+                    else:
+                        if not j['outputs'] and not is_challenge(no_link.html):
+                            return self._export_pages(j,check,update)
                     raise Unavailable(str(no_link)+' '+str(index_error)) from index_error
                 pages=normalize_image_urls(spec['urls'],spec['pageCount'])
                 if not spec.get('countVerified'):raise Unavailable('Page count or order could not be verified.')
@@ -621,11 +635,7 @@ class TransferManager:
                     with self.lock:j['formatErrors'][fmt]=str(e);self.log(j,f'{fmt.upper()}: {e}')
                 update(progress=85+round(14*(i+1)/len(j['formats'])))
             check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j.get('resolvedMode')=='official' else ' Browser-generated PDF.' if j.get('acquisitionMethod')=='legacy-authorized-viewer' else ' Generated from complete public page downloads.' if j.get('acquisitionMethod')=='legacy-public-pages' else '')
-            if success and j.get('resolvedMode')=='legacy_viewer':
-                from legacy_viewer import compare_after_conversion
-                note=compare_after_conversion(j['source'],data,check,self.settings['rate'])
-                message+=' '+note
-                update(viewerEvidence={**j['viewerEvidence'],'comparison':note})
+            if success and j.get('acquisitionMethod')=='page-export':message+=f" All {j['viewerEvidence']['pages']} pages exported."
         except Interrupted:status='Interrupted';message='Transfer stopped; resume restarts file acquisition.'
         except TemporaryFailure as e:
             message=str(e)
@@ -645,7 +655,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'officeRuntimeMode':'bundled' if sys.platform=='win32' and getattr(sys,'frozen',False) else 'source','version':'0.6.16','officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'officeRuntimeMode':'bundled' if sys.platform=='win32' and getattr(sys,'frozen',False) else 'source','version':VERSION,'officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             self.require_open()

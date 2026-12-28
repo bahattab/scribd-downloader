@@ -1,5 +1,8 @@
 """Anonymous, bounded search of public catalogue metadata across three sites.
 
+Scribd and SlideShare are asked through the same public JSON requests that
+their own search pages send. The browser reads Everand, and is the fallback.
+
 A result is a reference, not evidence of permission or free availability.
 The independent public web index is optional and never retrieves document bytes.
 """
@@ -7,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urljoin, urlencode, parse_qs, unquote
 from xml.etree import ElementTree as ET
-import re, time, unicodedata
+import json, re, time, unicodedata
 from documents import fetch, PublicLinks, Unavailable, TemporaryFailure, Interrupted
 
 SITES={'scribd':'www.scribd.com','slideshare':'www.slideshare.net','everand':'www.everand.com'}
@@ -160,6 +163,44 @@ def parse_ddg_index(payload,base,platform):
         raise Unavailable('Independent public index returned a security challenge.')
     return parser.rows
 
+SLIDESHARE_API='https://api.slidesharecdn.com/graphql'
+SLIDESHARE_QUERY=("query ($query: String!, $period: Period, $sort: Sort, $first: Int) { search { slideshows(query: $query "
+    "period: $period sort: $sort first: $first) { edges { node { ... on Slideshow { type id title canonicalUrl totalSlides user { name } } } } } } }")
+
+def search_site_api(platform,query,check,transport=fetch):
+    """Results in the site's own order, from its public search request."""
+    post=None
+    if platform=='scribd':
+        url='https://www.scribd.com/search/query?'+urlencode({'query':query})
+        def validator(value):
+            p=_safe_https(value)
+            if not re.fullmatch(r'(?:[a-z]{2,3}\.|www\.)?scribd\.com',p.hostname) or p.path!='/search/query':raise ValueError('Search redirected.')
+            return value
+    else:
+        url=SLIDESHARE_API
+        post=json.dumps({'query':SLIDESHARE_QUERY,'variables':{'query':query,'period':'ANYTIME','sort':'RELEVANT','first':LIMIT}}).encode()
+        def validator(value):
+            if value!=url:raise ValueError('Search redirected.')
+            return value
+    payload=transport(url,check,lambda *_:None,max_size=MAX_RESPONSE,accept='application/json',url_validator=validator,post=post)[0]
+    try:
+        data=json.loads(payload)
+        if platform=='scribd':
+            found=[(d.get('reader_url'),d.get('title'),d.get('pageCount'),(d.get('author') or {}).get('name') if isinstance(d.get('author'),dict) else None)
+                   for d in data['results']['documents']['content']['documents']]
+        else:
+            nodes=[e['node'] for e in data['data']['search']['slideshows']['edges']]
+            found=[(n.get('canonicalUrl'),n.get('title'),n.get('totalSlides'),(n.get('user') or {}).get('name')) for n in nodes if n]
+    except (ValueError,KeyError,TypeError,AttributeError) as exc:raise Unavailable('Unexpected search response.') from exc
+    rows={}
+    for link,title,pages,author in found:
+        row=_record(link,title or '',platform,'official')
+        if row and row['id'] not in rows:
+            if type(pages) is int and pages>0:row['pages']=pages
+            if isinstance(author,str) and author.strip():row['author']=' '.join(author.split())[:120]
+            rows[row['id']]=row
+    return list(rows.values())[:LIMIT]
+
 def _terms(value):
     value=unicodedata.normalize('NFKC',value).casefold()
     value=re.sub(r'[ـً-ٰٟ]','',value).translate(str.maketrans('أإآ','ااا'))
@@ -174,7 +215,7 @@ def _rank(rows,query):
         if row['id'] not in unique or score>unique[row['id']][0]:unique[row['id']]=(score,row)
     return [r for _,r in sorted(unique.values(),key=lambda v:v[0],reverse=True)[:LIMIT]]
 
-def _one(platform,query,index,transport,renderer,visible_chrome=False,native_renderer=False):
+def _one(platform,query,index,transport,renderer,visible_chrome=False,native_renderer=False,api=None):
     official=official_url(platform,query);notes=[];rows=[];official_status='unavailable';index_status='disabled'
     deadline=time.monotonic()+25;browser_status='not-used';index_source=None;index_attempts=[];browser_evidence={}
     def check():
@@ -184,7 +225,11 @@ def _one(platform,query,index,transport,renderer,visible_chrome=False,native_ren
         # browser navigation first, and use simple HTML only if no browser
         # could be started. Never switch methods after an access challenge.
         rendered=None
-        if renderer is not None:
+        if api is not None and platform in ('scribd','slideshare'):
+            try:rendered=api(platform,query,check)
+            except (Unavailable,TemporaryFailure,ValueError,OSError) as exc:
+                notes.append('Site search request failed; using its search page: '+str(exc)[:160])
+        if rendered is None and renderer is not None:
             browser_status='attempted'
             def project(links):
                 return _rank([r for link in links[:450] if isinstance(link,dict)
@@ -201,7 +246,9 @@ def _one(platform,query,index,transport,renderer,visible_chrome=False,native_ren
             data,mime,_,final=transport(official,check,lambda *_:None,max_size=MAX_RESPONSE,accept='text/html,application/xhtml+xml',url_validator=lambda u:_official_validator(u,platform,query))
             final=_official_validator(final,platform,query)
             rows=_rank(parse_official(data,final,platform),query)
-        else:browser_status='completed';rows=rendered
+        else:
+            rows=rendered
+            if browser_status=='attempted':browser_status='completed'
         official_status='results' if rows else 'no-public-cards'
     except (Unavailable,TemporaryFailure,Interrupted,ValueError,OSError) as exc:
         if browser_status=='attempted':browser_status='navigation-unavailable'
@@ -226,23 +273,23 @@ def _one(platform,query,index,transport,renderer,visible_chrome=False,native_ren
                 index_source=source;break
         index_status='results' if rows else 'no-results' if any(a['status']=='no-results' for a in index_attempts) else 'unavailable'
     return {'platform':platform,'officialUrl':official,'officialStatus':official_status,'browserStatus':browser_status,
-            'browserMode':'visible-chrome' if visible_chrome else 'background','browserEvidence':browser_evidence,
+            'browserMode':'not-used' if browser_status=='not-used' else 'visible-chrome' if visible_chrome else 'background','browserEvidence':browser_evidence,
             'indexStatus':index_status,'indexSource':index_source,'indexAttempts':index_attempts,'indexUrl':_ddg_url(platform,query) if index else None,
             'warnings':notes,'results':rows}
 
-def search_public_content(query,platform='all',index=True,*,transport=fetch,renderer=None,visible_chrome=False):
+def search_public_content(query,platform='all',index=True,*,transport=fetch,renderer=None,visible_chrome=False,api=None):
     query=search_query(query)
     if platform not in ('all',*SITES) or type(index) is not bool or type(visible_chrome) is not bool:raise ValueError('Choose a valid catalogue and index option.')
     native_renderer=renderer is None and transport is fetch
     if native_renderer:
         from catalogue_cards import render_cards
-        renderer=render_cards
+        renderer=render_cards;api=api or search_site_api
     platforms=list(SITES) if platform=='all' else [platform]
     # One visible Chrome window at a time; the user can observe normal pages.
     if visible_chrome:
-        reports=[_one(site,query,index,transport,renderer,True,native_renderer) for site in platforms]
+        reports=[_one(site,query,index,transport,renderer,True,native_renderer,api) for site in platforms]
     else:
         with ThreadPoolExecutor(max_workers=len(platforms)) as workers:
-            reports=list(workers.map(lambda site:_one(site,query,index,transport,renderer,False,native_renderer),platforms))
+            reports=list(workers.map(lambda site:_one(site,query,index,transport,renderer,False,native_renderer,api),platforms))
     return {'query':query,'platforms':reports,'total':sum(len(r['results']) for r in reports),'partial':any(r['officialStatus']!='results' for r in reports),'availability':'unverified'}
 

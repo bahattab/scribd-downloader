@@ -1,0 +1,86 @@
+"""Live acceptance: real search and complete download from Scribd and SlideShare.
+
+Uses the real application window (source or --exe): search by words, select a
+result, add it to the queue, wait, then check every saved file. The page count
+that the site's search reported must equal the pages in the PDF. Downloaded
+documents are deleted afterwards; the report holds counts and hashes only.
+"""
+import argparse, hashlib, json, os, sys, tempfile, time
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from docx import Document
+from playwright.sync_api import expect, sync_playwright
+from pypdf import PdfReader
+from queue_edit_smoke import Engine
+
+QUERY='Research Process'
+# v0.5 comparison document, and a short slideshow. Both appear for QUERY.
+WANTED={'scribd':'/document/493650750/','slideshare':'/72966554'}
+FINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
+
+
+def check_files(job,expected):
+    paths={o['format']:Path(o['path']) for o in job['outputs']}
+    pdf=PdfReader(paths['pdf'])
+    text=paths['txt'].read_text(encoding='utf-8-sig')
+    words=' '.join(p.text for p in Document(paths['docx']).paragraphs)
+    contents=[len((p.extract_text() or '').strip())+sum(1 for _ in p.images) for p in pdf.pages]
+    result={'pdfPages':len(pdf.pages),'expectedPages':expected,'pagesWithContent':sum(bool(n) for n in contents),
+            'txtCharacters':len(text),'docxCharacters':len(words),'pdfBytes':paths['pdf'].stat().st_size,
+            'pdfSha256':hashlib.sha256(paths['pdf'].read_bytes()).hexdigest()}
+    result['ok']=(len(pdf.pages)==expected==result['pagesWithContent'] and 'research' in text.lower() and 'research' in words.lower())
+    return result
+
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('--exe',type=Path);parser.add_argument('--report',type=Path,required=True)
+    args=parser.parse_args();args.report.parent.mkdir(parents=True,exist_ok=True)
+    report={'ok':False,'installedExe':bool(args.exe),'os':sys.platform,'query':QUERY,'sites':{}}
+    shots=args.report.parent/'page-engine-screenshots';shots.mkdir(exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            root=Path(folder);out=root/'out';out.mkdir()
+            engine=Engine(args,root,root,1,preserve_profile=True)
+            try:
+                with sync_playwright() as play:
+                    binary=os.environ.get('FSD_TEST_CHROMIUM')
+                    browser=play.chromium.launch(**({'executable_path':binary} if binary else {}))
+                    page=browser.new_page(viewport={'width':1280,'height':900});errors=[]
+                    page.on('pageerror',lambda e:errors.append(str(e)))
+                    page.goto(engine.url);expect(page.locator('#statusNav [data-key=all]')).to_be_visible()
+                    for site,wanted in WANTED.items():
+                        entry=report['sites'][site]={'ok':False}
+                        page.locator('#contentSearch').click()
+                        page.locator('#contentQuery').fill(QUERY);page.locator('#contentPlatform').select_option(site)
+                        with page.expect_response('**/api/content-search',timeout=90000) as answer:page.locator('#contentSearchSubmit').click()
+                        found=answer.value.json()['platforms'][0]
+                        entry.update(search=found['officialStatus'],results=len(found['results']),warnings=found['warnings'])
+                        record=next((r for r in found['results'] if wanted in r['url']),None)
+                        if record is None:
+                            page.keyboard.press('Escape');entry['error']='Expected result not returned.';continue
+                        row=page.locator('.content-result').filter(has=page.locator(f'a[href="{record["url"]}"]')).first
+                        row.locator('input').check();page.screenshot(path=shots/f'{site}-1-search.png')
+                        page.locator('#contentAddSelected').click();expect(page.locator('#links')).to_have_value(record['url'])
+                        page.locator('#jobFolder').fill(str(out))
+                        for box in page.locator('input[name=fmt]').all():box.check()
+                        page.locator('#submitAdd').click();expect(page.locator('#addDialog')).not_to_be_visible()
+                        started=time.monotonic();job=None
+                        while time.monotonic()-started<180:
+                            job=next((j for j in engine.state()['jobs'] if j['source']==record['url']),None)
+                            if job and job['status'] in FINAL:break
+                            time.sleep(.5)
+                        entry.update(source=record['url'],status=job['status'],message=job['message'],method=job.get('acquisitionMethod'),
+                                     formatErrors=job.get('formatErrors'),seconds=round(time.monotonic()-started,1))
+                        page.wait_for_timeout(1500);page.screenshot(path=shots/f'{site}-2-queue.png')
+                        if job['status']=='Completed':entry.update(check_files(job,record['pages']))
+                    report['browserErrors']=errors
+                    report['ok']=not errors and all(s['ok'] for s in report['sites'].values())
+                    browser.close()
+            finally:engine.close()
+    except Exception as exc:
+        report['error']=f'{type(exc).__name__}: {exc}'[:500]
+    args.report.write_text(json.dumps(report,indent=2),encoding='utf-8');print(json.dumps(report,indent=2))
+    return 0 if report['ok'] else 1
+
+
+if __name__=='__main__':raise SystemExit(main())

@@ -4,7 +4,6 @@ from pathlib import Path
 from unittest.mock import patch
 from documents import PublicMethodNotOffered,Unavailable
 from manager import TransferManager,fixture_pdf
-from legacy_viewer import verify_anonymous_original
 from image_discovery import image_manifest_from_response
 
 URL='https://www.scribd.com/document/493650750/Research-Process'
@@ -52,7 +51,7 @@ class ChoiceTest(unittest.TestCase):
         id=self.add(official=True,legacy_viewer=True,image_ocr='eng')
         data=fixture_pdf()
         spec={'publisher':'QA original publisher','sha256':'qa-digest','url':'https://publisher.org/qa.pdf'}
-        with patch('manager.acquire_viewer_export',side_effect=PublicMethodNotOffered('No public original')) as view,patch('manager.discover_image_pages',side_effect=PublicMethodNotOffered('No public page index')) as image,patch('manager.acquire_official',return_value=(data,'pdf','QA document',spec)) as official:
+        with patch('manager.export_pages',side_effect=PublicMethodNotOffered('No public original')) as view,patch('manager.discover_image_pages',side_effect=PublicMethodNotOffered('No public page index')) as image,patch('manager.acquire_official',return_value=(data,'pdf','QA document',spec)) as official:
             self.m.action('resume',[id]);j=self.await_terminal(id)
             view.assert_called_once();image.assert_called_once();official.assert_called_once()
         self.assertEqual(j['status'],'Completed',j['message'])
@@ -61,22 +60,18 @@ class ChoiceTest(unittest.TestCase):
         with self.assertRaises(ValueError):self.m.edit_job({'id':id,'acquisitionModes':['legacy_viewer'],'imageOcr':None,'authorized':True})
     def test_access_denial_stops_without_next_method(self):
         id=self.add(official=True,legacy_viewer=True,image_ocr='eng')
-        with patch('manager.acquire_viewer_export',side_effect=Unavailable('Client Challenge')) as view,patch('manager.discover_image_pages') as image,patch('manager.acquire_official') as official:
+        with patch('manager.export_pages',side_effect=Unavailable('Client Challenge')) as view,patch('manager.discover_image_pages') as image,patch('manager.acquire_official') as official:
             self.m.action('resume',[id]);j=self.await_terminal(id)
             view.assert_called_once();image.assert_not_called();official.assert_not_called()
         self.assertEqual(j['status'],'Unavailable');self.assertEqual(j['attemptedModes'],['legacy_viewer']);self.assertFalse(j['outputs'])
     def test_viewer_success_stops_other_modes(self):
         id=self.add(official=True,legacy_viewer=True,image_ocr='eng')
-        with patch('manager.acquire_viewer_export',return_value=(fixture_pdf(),'pdf','QA',{ 'originalSha256':'fixture','pages':1})) as view,patch('manager.discover_image_pages') as image,patch('manager.acquire_official') as official:
+        with patch('manager.export_pages',return_value=(fixture_pdf(),'QA',None,{'pages':1})) as view,patch('manager.discover_image_pages') as image,patch('manager.acquire_official') as official:
             self.m.action('resume',[id]);j=self.await_terminal(id)
             view.assert_called_once();image.assert_not_called();official.assert_not_called()
         self.assertEqual(j['status'],'Completed',j['message']);self.assertEqual(j['resolvedMode'],'legacy_viewer');self.assertNotIn('official',j)
     def test_blocked_pages_are_not_classified_as_method_absence(self):
         for html in (b'<html><title>Client Challenge</title></html>',b'<html><title>Research Process</title><h1>Access denied</h1></html>',b'<html><title>Research Process</title><button>Sign in to download</button></html>'):
-            def transport(*args,**kwargs):return html,'text/html','',URL
-            with self.assertRaises(Unavailable) as original:
-                verify_anonymous_original(URL,lambda:None,lambda *_:None,transport=transport)
-            self.assertNotIsInstance(original.exception,PublicMethodNotOffered)
             with self.assertRaises(Unavailable) as images:
                 image_manifest_from_response(URL,URL,html,'text/html',lambda:None)
             self.assertNotIsInstance(images.exception,PublicMethodNotOffered)

@@ -51,8 +51,9 @@ jobs:
           node --test browser-extension/tests/*.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python app.py --self-test qa/source-self-test.json
-      - name: Verify platform download availability (mandatory release gate)
-        run: python tests/platform_direct_qa.py --report qa/platform-direct-qa.json
+      - name: Search and download from Scribd and SlideShare, source app
+        continue-on-error: true
+        run: python tests/page_engine_live.py --report qa/page-engine-source.json
       - name: Real HTTPS download and Scribd availability probe
         id: live
         continue-on-error: true
@@ -152,6 +153,11 @@ jobs:
           if ($desktop.windowless -ne $true -or $desktop.pe_subsystem -ne 2 -or $desktop.console_attached -ne $false) { throw "Installed engine is not verified windowless" }
           python tests/offline_windows_smoke.py --exe "$exe" --report qa/installed-offline-test.json --block-network
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Release gate: complete real downloads from both sites with the installed EXE.
+          python tests/page_engine_live.py --exe "$exe" --report qa/page-engine-installed.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/content_search_ui.py --exe "$exe" --report qa/content-search-ui.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/test_windowless.py --exe "$exe" --report qa/windowless-lifecycle.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_handoff_smoke.py --exe "$exe" --report qa/browser-handoff-smoke.json
@@ -220,10 +226,9 @@ jobs:
           from pathlib import Path
           probe=json.loads(Path("qa/live-smoke.json").read_text())
           assert probe["ok"] is True and probe['single']['ok'] is True and probe['bulk']['ok'] is True
-          # A candidate response alone is not a verified original download.
-          direct=json.loads(Path("qa/platform-direct-qa.json").read_text())
-          assert direct["releaseGatePassed"] is True, "Release held: direct anonymous complete originals from both platforms not verified"
-          assert {r["platform"] for r in direct["results"] if r.get("completeOriginalVerified") is True} == {"Scribd","SlideShare"}, "Both independent original identities must be verified"
+          pages=json.loads(Path("qa/page-engine-installed.json").read_text())
+          assert pages["ok"] is True and pages["installedExe"] is True and set(pages["sites"])=={"scribd","slideshare"}
+          assert all(x["ok"] and x["pdfPages"]==x["expectedPages"] for x in pages["sites"].values()), "Release held: no complete download from both sites"
           offline=json.loads(Path("qa/installed-offline-test.json").read_text())
           assert offline["ok"] is True and offline["outboundBlocked"] is True and offline["temporaryRulesRemoved"] is True
           assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
@@ -290,9 +295,11 @@ jobs:
           notes+="\n0.6.14: editable category drop-down in Add, Edit, and bulk selection. Choose an existing category or type a new name; mouse and keyboard selection, English/Arabic names, local persistent history up to 200 successfully used names plus active categories. Installed GUI smoke verifies creation, filtering, bulk reassignment, removal and restart. See category-combobox-smoke.json and screenshots.\n"
           notes+="\n0.6.14 also: authorized direct publisher PNG/JPEG page links (1–500), ordered image-only PDF; optional expected page count; no PDF saved if any requested page fails. Actual HTTPS tests use original project-owned fixtures, not protected platform viewer pages. Browser companion 1.1.0 copies supported public references and explicitly offered file links. See remote-images-live.json and remote-images-ui.json.\n"
           notes+="\n0.6.15: Auto-discover explicitly downloadable numbered public PNG/JPEG pages from a regular Scribd/SlideShare document or a declared public publisher HTML image index. Requires all numbered links and a consistent declared total; never uses restricted viewer assets, hidden scripts, or challenge bypass. Offline English/Arabic Tesseract OCR yields searchable PDF and text-sidecar-based DOCX/TXT. Live tests use original project-owned public images with reverse-order anchors, actual network transfers and recognition, plus installed EXE GUI acceptance. Actual platform availability is separately reported; arbitrary Scribd/SlideShare originals are not guaranteed. See auto-image-ocr-live.json and auto-image-ocr-ui.json.\n"
+          notes+="\n0.7.0: the 0.5 Scribd page engine is back, SlideShare slides can be exported, and site search works again. The installed EXE searched both sites and saved complete documents ("+", ".join(f"{k}: {v['pdfPages']} pages" for k,v in pages["sites"].items())+"). Exported PDFs are copies of the displayed pages, not the publisher's original files. Older notes above that describe Scribd downloads as direct links only no longer apply.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
+          cp qa/page-engine-installed.json release/
           cp qa/official-mode-smoke.json release/
           cp qa/discovery-live.json release/
           cp qa/media-live.json release/

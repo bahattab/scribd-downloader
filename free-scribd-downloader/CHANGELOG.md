@@ -1,3 +1,13 @@
+# 0.7.0
+
+- Restore the 0.5 Scribd page engine: public embed viewer, the viewer's own page loader in batches of ten, one PDF sheet per page, merge only when complete. It now runs over the DevTools protocol with the installed Edge or Chrome; Selenium and ChromeDriver are not needed. Text stays selectable.
+- Add SlideShare slide export: every listed slide, in order, at the largest listed size, plus the published transcript for DOCX and TXT.
+- Use the page engine automatically when a page offers no original file. HTTP refusals, human checks and documents the site does not display still stop the job, and an incomplete document is never saved.
+- Fix Search sites for Scribd and SlideShare by reading the search services that the sites' own pages use. Results show page count and publisher. The browser is now only a fallback.
+- Bundle the LibreOffice runtime in the Windows package for DOCX, PPTX and TXT to PDF conversion.
+- Remove the 0.6.16 candidate's viewer print, which failed on ordinary documents, and its QA-only screens.
+- Release gate: the installed app must search both sites and download one complete document from each. It replaces a gate that was hard-coded to fail.
+
 # 0.6.15
 
 - Add Links: optional automatic discovery of explicitly downloadable, numbered public image pages from ordinary Scribd/SlideShare document HTML or public publisher HTML index. Strict declared-count, order, duplicate, source, access, and redirect checks.
