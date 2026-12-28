@@ -68,6 +68,8 @@ jobs:
           @{commit=$env:GITHUB_SHA;version='0.6.16';installerSha256=$installerHash;appSha256=(Get-FileHash -Algorithm SHA256 $app.FullName).Hash.ToLower();buildOnly=$true;independentLiveAcceptance=$false;releaseApproval=$false} | ConvertTo-Json | Set-Content -Encoding ascii "$out/build-identity.json"
           Copy-Item release/*self-test.json $out
           Copy-Item qa-independent/README.md,qa-independent/Start-Independent-QA.cmd $out
+      - name: Observe real public catalogues and transfers without retaining their content
+        run: python tests/viewer_live_0616.py qa-candidate/live-observations.json
       - name: Preserve installer for independent user-run QA only (not a GitHub Release)
         uses: actions/upload-artifact@v4
         with:
@@ -77,3 +79,22 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  publish-preview:
+    if: github.ref == 'refs/heads/qa/independent-windows-0616' && github.event.head_commit.message == 'Preview 0.6.16-rc.1: browser-first printing and search fixes'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: 0.6.16-independent-Windows-QA-only
+          path: candidate
+      - name: Publish one explicitly marked preview without moving latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd candidate
+          tr -d "\r" < Free-Scribd-Downloader-0.6.16-Windows-QA-Setup.exe.sha256 | sha256sum --check -
+          gh release create v0.6.16-rc.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Free Scribd Downloader 0.6.16 RC1 — Windows QA' --notes 'Experimental. Browser printing may be partial or unavailable. Original comparison runs after conversion. Live website support is unverified. See live-observations.json for individual results. Use the separate QA folder. This does not replace the stable release.' Free-Scribd-Downloader-0.6.16-Windows-QA-Setup.exe* README.md ui-acquisition-modes.json live-observations.json build-identity.json Start-Independent-QA.cmd

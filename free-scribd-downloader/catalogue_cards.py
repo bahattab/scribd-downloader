@@ -15,7 +15,7 @@ _VISIBLE=r"""(() => {
   return true;};
  const blocked=/client challenge|access denied|just a moment|verify (?:that )?you are human/i.test(document.title)||
    [...document.querySelectorAll('h1,h2,[role="dialog"],iframe[title*="captcha" i],iframe[title*="challenge" i]')].some(e=>visible(e)&&/captcha|client challenge|access denied|verify (?:that )?you are human|sign in to (?:search|continue)|log in to (?:search|continue)/i.test((e.innerText||e.title||'').slice(0,512)));
- const links=blocked?[]:[...document.querySelectorAll('a[href]')].filter(visible).slice(0,450).map(a=>({url:a.href.slice(0,2048),title:(a.getAttribute('aria-label')||a.innerText||a.title||[...a.querySelectorAll('img[alt]')].filter(visible).map(i=>i.alt).join(' ')).trim().slice(0,300)}));
+ const links=blocked?[]:[...document.querySelectorAll('a[href]')].filter(visible).slice(0,450).map(a=>({url:a.href.slice(0,2048),title:(a.innerText.trim()||a.title||a.getAttribute('aria-label')||[...a.querySelectorAll('img[alt]')].filter(visible).map(i=>i.alt).join(' ')).trim().slice(0,300)}));
  return {url:location.href,blocked,ready:document.readyState,links};
 })()"""
 
@@ -114,3 +114,4 @@ def render_cards(url,validate,project,*,browsers=None,visible=False,evidence=Non
         result=_attempt(browser,url,validate,project,visible=visible,evidence=evidence)
         if result is not None:return result
     return None
+

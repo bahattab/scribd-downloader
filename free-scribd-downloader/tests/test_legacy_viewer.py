@@ -41,24 +41,20 @@ def visible_viewer_fixture_report(report=None):
 
 
 class LegacyViewerTest(unittest.TestCase):
-    def test_no_download_link_never_renders(self):
-        for html in [b'<button>Upload to download</button>',b'<a hidden href="/download/493650750">Download</a>',b'<a href="/download/123">Download</a>']:
-            render=Mock()
-            def transport(url,*args,**kwargs):
-                self.assertEqual(url,URL)
-                return html,'text/html','',URL
-            with self.assertRaises(Unavailable):acquire_viewer_export(URL,CHECK,PROGRESS,transport=transport,renderer=render)
-            render.assert_not_called()
-    def test_same_id_and_verification(self):
-        pdf=fixture_pdf();seen=[]
-        def transport(url,*args,**kwargs):
-            seen.append(url);kwargs['url_validator'](url)
-            if url==URL:return b'<title>Original test document</title><a href="/download/493650750">Download PDF</a>','text/html','',url
-            return pdf,'application/pdf','file.pdf',url
-        data,kind,_,proof=acquire_viewer_export(URL,CHECK,PROGRESS,transport=transport,renderer=lambda *_:pdf)
-        self.assertEqual(data,pdf);self.assertEqual(kind,'pdf');self.assertEqual(proof['pages'],1)
-        self.assertEqual(seen,[URL,DOWNLOAD]);self.assertTrue(proof['matchedTextOrder'])
-        with self.assertRaises(Unavailable):acquire_viewer_export(URL,CHECK,PROGRESS,transport=transport,renderer=lambda *_:pdf.replace(b'Original sample content',b'Different sample text  '))
+    def test_print_first_then_compare(self):
+        from legacy_viewer import compare_after_conversion
+        pdf=fixture_pdf()
+        with patch('legacy_viewer.verify_anonymous_original') as original:
+            data,kind,_,proof=acquire_viewer_export(URL,CHECK,PROGRESS,renderer=Mock(return_value=pdf))
+            original.assert_not_called()
+            self.assertFalse(proof['matchedTextOrder'])
+            original.return_value=(URL,pdf,'Test',DOWNLOAD)
+            self.assertIn('matches',compare_after_conversion(URL,data,CHECK,0))
+            original.side_effect=Unavailable('no original')
+            self.assertIn('unavailable',compare_after_conversion(URL,data,CHECK,0))
+    def test_restricted_viewer_stops(self):
+        with self.assertRaises(Unavailable):
+            acquire_viewer_export(URL,CHECK,PROGRESS,renderer=Mock(side_effect=Unavailable('Restricted')))
     def test_actual_normal_browser_print(self):
         browsers=[os.environ['FSD_TEST_CHROMIUM']] if os.environ.get('FSD_TEST_CHROMIUM') else _browser_paths()
         if not browsers:self.skipTest('No browser installed for actual normal print.')

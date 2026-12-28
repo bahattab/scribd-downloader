@@ -139,3 +139,11 @@ class VisibleChromeSearchTest(unittest.TestCase):
         self.assertFalse(evidence['headless'])
         self.assertTrue(evidence.get('navigationStarted'),evidence)
         self.assertEqual(records,[{'url':'https://www.scribd.com/document/123/Research','title':'Research Process'}])
+
+
+class SearchNormalization(unittest.TestCase):
+    def test_slug_and_arabic(self):
+        from content_search import _record,_rank
+        row=_record('https://www.everand.com/podcast-show/414106971/TED-Talks-Daily','Listen','everand','official')
+        self.assertEqual(_rank([row],'TED Talks Daily'),[row])
+        self.assertEqual(_rank([dict(row,title='إِدارة')],'ادارة')[0]['title'],'إِدارة')

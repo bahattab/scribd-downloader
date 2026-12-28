@@ -5,7 +5,7 @@ The independent public web index is optional and never retrieves document bytes.
 """
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
-from urllib.parse import urlsplit, urljoin, urlencode, parse_qs
+from urllib.parse import urlsplit, urljoin, urlencode, parse_qs, unquote
 from xml.etree import ElementTree as ET
 import re, time, unicodedata
 from documents import fetch, PublicLinks, Unavailable, TemporaryFailure, Interrupted
@@ -55,6 +55,10 @@ def _record(value,title,platform,provider):
         if not m:return None
         kind={'book':'ebook','audiobook':'audiobook','podcast-show':'show','podcast':'episode','listen/podcast':'episode'}[m[1].lower()];identity=m[2]
     title=' '.join(str(title).split())[:300]
+    if title.casefold() in {'','read more','view','download','open','learn more','listen','read','view more'}:
+        slug=path.split('/')[-2 if platform=='slideshare' else -1]
+        if not slug.isdecimal() and '-' in slug:
+            title=' '.join(unquote(slug).replace('-',' ').split())[:300]
     if not title or title.casefold() in {'read more','view','download','open','learn more','listen','read','view more'}:return None
     return {'id':platform+':'+(kind+':' if platform=='everand' else '')+identity,
             'platform':platform,'kind':kind,'title':title,'url':'https://'+SITES[platform]+path,
@@ -157,7 +161,9 @@ def parse_ddg_index(payload,base,platform):
     return parser.rows
 
 def _terms(value):
-    return set(re.findall(r'[^\W_]+',unicodedata.normalize('NFKC',value).casefold(),re.UNICODE))
+    value=unicodedata.normalize('NFKC',value).casefold()
+    value=re.sub(r'[ـً-ٰٟ]','',value).translate(str.maketrans('أإآ','ااا'))
+    return set(re.findall(r'[^\W_]+',value,re.UNICODE))
 
 def _rank(rows,query):
     terms=_terms(query);unique={}
@@ -239,3 +245,4 @@ def search_public_content(query,platform='all',index=True,*,transport=fetch,rend
         with ThreadPoolExecutor(max_workers=len(platforms)) as workers:
             reports=list(workers.map(lambda site:_one(site,query,index,transport,renderer,False,native_renderer),platforms))
     return {'query':query,'platforms':reports,'total':sum(len(r['results']) for r in reports),'partial':any(r['officialStatus']!='results' for r in reports),'availability':'unverified'}
+

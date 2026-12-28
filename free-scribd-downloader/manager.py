@@ -490,11 +490,11 @@ class TransferManager:
             data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
         elif mode=='legacy_viewer':
             data,kind,title,proof=acquire_viewer_export(j['source'],check,progress,self.settings['rate'])
-            if j['outputs'] and j.get('viewerEvidence',{}).get('originalSha256')!=proof['originalSha256']:
-                raise Unavailable('The anonymous original changed since the previous output.')
+            if j['outputs'] and j.get('viewerEvidence',{}).get('generatedSha256')!=proof.get('generatedSha256'):
+                raise Unavailable('The viewer print changed since the previous output.')
             update(acquisitionMethod='legacy-authorized-viewer',viewerEvidence=proof)
             with self.lock:
-                self.log(j,'0.5 normal browser PDF print; page count and text order verified against the anonymous original.');self.save()
+                self.log(j,'Browser print created. Completeness not yet verified.');self.save()
         elif mode in {'imageurls','image_auto'}:
             spec=None
             if mode=='image_auto':
@@ -620,7 +620,12 @@ class TransferManager:
                 except Exception as e:
                     with self.lock:j['formatErrors'][fmt]=str(e);self.log(j,f'{fmt.upper()}: {e}')
                 update(progress=85+round(14*(i+1)/len(j['formats'])))
-            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j.get('resolvedMode')=='official' else ' Verified viewer-generated PDF.' if j.get('acquisitionMethod')=='legacy-authorized-viewer' else ' Generated from complete public page downloads.' if j.get('acquisitionMethod')=='legacy-public-pages' else '')
+            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j.get('resolvedMode')=='official' else ' Browser-generated PDF.' if j.get('acquisitionMethod')=='legacy-authorized-viewer' else ' Generated from complete public page downloads.' if j.get('acquisitionMethod')=='legacy-public-pages' else '')
+            if success and j.get('resolvedMode')=='legacy_viewer':
+                from legacy_viewer import compare_after_conversion
+                note=compare_after_conversion(j['source'],data,check,self.settings['rate'])
+                message+=' '+note
+                update(viewerEvidence={**j['viewerEvidence'],'comparison':note})
         except Interrupted:status='Interrupted';message='Transfer stopped; resume restarts file acquisition.'
         except TemporaryFailure as e:
             message=str(e)

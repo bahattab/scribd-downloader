@@ -1,8 +1,7 @@
 """0.5 browser PDF printing, adapted for an explicitly authorized Scribd viewer.
 
 Ported from the historic worker's Page.printToPDF and IO.read/IO.close routines.
-The original embed rewrite and CSS manipulation are not used. A real, ordinary
-anonymous download of the same Scribd document must be available first.
+The original embed rewrite and CSS manipulation are not used. Original-file comparison is optional after conversion.
 Production viewer printing uses an ordinary visible Chrome window in an isolated
 profile and requires an observed native window on Windows.
 """
@@ -40,6 +39,9 @@ MAX_WIRE=512*1024
 def viewer_document_url(value):
     url=normalize_input_url(value)
     p=urlsplit(url)
+    if slideshare_host(p.hostname):
+        _ordinary_observation_identity(url)
+        return url
     if not scribd_host(p.hostname) or not SCRIBD_PAGE.fullmatch(p.path) or p.query:
         raise ValueError('Use an ordinary Scribd document link for authorized viewer export.')
     return url
@@ -103,7 +105,7 @@ def _visible_status(page):
           if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||Number(s.opacity)===0)return false;
           if(s.filter && s.filter!=='none' && /blur\(/i.test(s.filter))return false;
         }return true;};
-      const pages=Array.from(document.querySelectorAll('.outer_page'));
+      const pages=Array.from(document.querySelectorAll('.outer_page, [data-slide-number], .slide-container .slide'));
       const controls=Array.from(document.querySelectorAll('button,a,[role=dialog],h1,h2'));
       const blocked=controls.some(e=>visible(e)&&/upload (?:a document )?to download|start (?:a |your )?(?:\d+[- ]day )?free trial|(?:sign|log)[ -]?in to (?:download|print)|subscribe to (?:download|print)|need to download it|verify (?:that )?you are human/i.test((e.innerText||'').replace(/\s+/g,' ')))||
         /client challenge|access denied|just a moment|verify you are human/i.test(document.title)||
@@ -219,7 +221,7 @@ def _read_viewer_status(page,check,validate_url,until):
     """One read of ordinary public status; never read page content."""
     check()
     status=_visible_status(page)
-    if status.get('blocked') or page.http_status in (401,403,429,451):
+    if status.get('blocked') or (page.http_status or 0)>=400:
         raise Unavailable('The ordinary viewer shows a download, login, or access restriction; no PDF printed.')
     if status.get('url')=='about:blank' and time.monotonic()<until:return None
     validate_url(status.get('url'))
@@ -227,7 +229,7 @@ def _read_viewer_status(page,check,validate_url,until):
 
 
 def _render_normal_print(url,expected,check,validate_url,browsers=None,*,visible=True,evidence=None):
-    """Normal print CSS only. Caller must first verify the source's permission.
+    """Normal print CSS only. Use ordinary visible viewer pages only.
 
     Installed stable Google Chrome is used in production. The optional browser
     and headless parameters are for project-owned local QA fixtures only; they
@@ -237,8 +239,16 @@ def _render_normal_print(url,expected,check,validate_url,browsers=None,*,visible
         until=time.monotonic()+25
         while True:
             status=_read_viewer_status(page,check,validate_url,until)
-            if status is not None and status.get('ready')=='complete' and status.get('pages')==expected and status.get('total')==expected:break
-            if time.monotonic()>until:raise Unavailable('Not all expected pages are visible in the ordinary viewer; no PDF printed.')
+            if status and status.get('ready')=='complete':
+                if expected is None and status.get('pages',0)>0:
+                    time.sleep(.8)
+                    again=_read_viewer_status(page,check,validate_url,until)
+                    if again==status:break
+                elif expected and status.get('pages')==expected and status.get('total')==expected:break
+            if time.monotonic()>until:
+                if expected is None and status and status.get('ready')=='complete' and status.get('total')==0 and page.http_status==200:
+                    raise PublicMethodNotOffered('No printable viewer pages detected.')
+                raise Unavailable('Viewer pages did not finish loading.')
             time.sleep(.2)
         if visible and os.name=='nt':
             info['visibleWindowObserved']=_native_visible_browser_window(proc.pid)
@@ -253,6 +263,13 @@ def _render_normal_print(url,expected,check,validate_url,browsers=None,*,visible
         if not isinstance(handle,str) or not handle:raise Unavailable('The browser did not return a PDF stream.')
         output=root/'viewer.pdf';_read_pdf_stream_to_file(page,handle,output,check)
         data=output.read_bytes()
+        _read_viewer_status(page,check,validate_url,until)
+        if expected is None:
+            count=len(PdfReader(io.BytesIO(data)).pages)
+            if not count or count!=status['pages']:
+                raise Unavailable('Print layout did not preserve the visible page count.')
+            info.update(visiblePages=status['pages'],viewerSlots=status['total'])
+            return data
         if identify(data)!='pdf' or len(PdfReader(io.BytesIO(data)).pages)!=expected:
             raise Unavailable('Printed PDF page count differs from the independently downloaded original.')
         return data
@@ -290,7 +307,7 @@ def observe_public_viewer(source,check=lambda:None):
             while time.monotonic()<until:
                 check()
                 status=_visible_status(page)
-                if status.get('blocked') or page.http_status in (401,403,429,451):
+                if status.get('blocked') or (page.http_status or 0)>=400:
                     result.update(status='access-restricted',blocked=True)
                     return result
                 if status.get('url')=='about:blank':
@@ -324,20 +341,29 @@ def _text_identity(data,check):
     return pages
 
 
-def acquire_viewer_export(source,check,progress,rate=0,*,transport=fetch,renderer=_render_normal_print):
-    final,original,title,direct=verify_anonymous_original(source,check,progress,rate,transport)
-    expected=len(PdfReader(io.BytesIO(original)).pages)
-    reference=_text_identity(original,check)
-    identity=_identity(final)
-    browser_evidence={}
-    validator=lambda value:_same_document(value,identity)
-    if renderer is _render_normal_print:
-        data=renderer(final,expected,check,validator,evidence=browser_evidence)
-    else:
-        data=renderer(final,expected,check,validator)
-    if _text_identity(data,check)!=reference:
-        raise Unavailable('Printed pages do not match the complete original text in order; no viewer PDF saved.')
-    return data,'pdf',title,{'source':final,'originalDownload':direct,'pages':expected,
-        'originalSha256':hashlib.sha256(original).hexdigest(),'matchedTextOrder':True,
-        'generatedSha256':hashlib.sha256(data).hexdigest(),**browser_evidence}
+def acquire_viewer_export(source,check,progress,rate=0,*,renderer=None):
+    final=viewer_document_url(source)
+    identity=_ordinary_observation_identity(final)
+    def validator(value):
+        if _ordinary_observation_identity(value)!=identity:
+            raise ValueError('Viewer changed documents.')
+        return value
+    evidence={}
+    data=(renderer or _render_normal_print)(final,None,check,validator,evidence=evidence)
+    if identify(data)!='pdf':raise Unavailable('Invalid browser print.')
+    pages=PdfReader(io.BytesIO(data)).pages
+    if not pages:raise Unavailable('Empty print.')
+    return data,'pdf',name_for_url(final)+' - viewer',dict(evidence,source=final,
+        pages=len(pages),generatedSha256=hashlib.sha256(data).hexdigest(),matchedTextOrder=False)
 
+def compare_after_conversion(source,data,check,rate):
+    if not scribd_host(urlsplit(source).hostname):
+        return 'Viewer copy. Full document not verified.'
+    try:
+        _,original,_,_=verify_anonymous_original(source,check,lambda *_:None,rate)
+        if _text_identity(original,check)==_text_identity(data,check):
+            return 'Viewer copy. Page text matches the original in order.'
+        return 'Warning: viewer copy differs from the original.'
+    except Interrupted:raise
+    except Exception:
+        return 'Viewer copy. Original unavailable for comparison or text not verifiable.'
