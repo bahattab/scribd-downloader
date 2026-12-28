@@ -20,7 +20,7 @@ manifest=importlib.util.module_from_spec(spec);spec.loader.exec_module(manifest)
 class OfficeSelectionTests(unittest.TestCase):
     def test_frozen_windows_uses_only_app_local_office(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory)
+            root=Path(directory).resolve()
             exe=root/'FreeScribdDownloader.exe';exe.touch()
             system=root/'SystemOffice';system.mkdir()
             wrong=system/'soffice.exe';wrong.touch()
@@ -31,7 +31,7 @@ class OfficeSelectionTests(unittest.TestCase):
                     documents.make_pdf(b'text','txt',lambda:None)
                 program=root/'office'/'program';program.mkdir(parents=True)
                 (program/'soffice.exe').touch();(program/'soffice.com').touch()
-                self.assertEqual(Path(documents.office_binary()),program/'soffice.com')
+                self.assertTrue(Path(documents.office_binary()).samefile(program/'soffice.com'))
                 search.assert_not_called()
                 with patch.dict(os.environ,{'PATH':str(system),'UNO_PATH':'x','PYTHONHOME':'y'}):
                     env=documents.office_environment(program/'soffice.com')
@@ -40,19 +40,19 @@ class OfficeSelectionTests(unittest.TestCase):
                     self.assertNotIn('UNO_PATH',env);self.assertNotIn('PYTHONHOME',env)
     def test_source_windows_prefers_prepared_runtime_then_system(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory)
+            root=Path(directory).resolve()
             app=root/'documents.py'
             local=root/'build'/'office-runtime'/'program';local.mkdir(parents=True)
             (local/'soffice.com').touch()
             other=root/'LibreOffice'/'program';other.mkdir(parents=True)
             (other/'soffice.exe').touch()
             with patch.object(documents.sys,'platform','win32'),patch.object(documents.sys,'frozen',False,create=True),patch.object(documents,'__file__',str(app)),patch.dict(os.environ,{'ProgramFiles':str(root)},clear=True),patch.object(documents.shutil,'which',return_value=None):
-                self.assertEqual(Path(documents.office_binary()),local/'soffice.com')
+                self.assertTrue(Path(documents.office_binary()).samefile(local/'soffice.com'))
                 (local/'soffice.com').unlink()
-                self.assertEqual(Path(documents.office_binary()),other/'soffice.exe')
+                self.assertTrue(Path(documents.office_binary()).samefile(other/'soffice.exe'))
     def test_prepared_manifest_rejects_CHANGED_file_and_mismatched_crt(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory)
+            root=Path(directory).resolve()
             (root/'program').mkdir();(root/'share').mkdir()
             files=('program/soffice.com','program/soffice.exe','program/soffice.bin',
                    'program/bootstrap.ini','program/fundamental.ini','share/sample','OFFICE-PROVENANCE.txt',
