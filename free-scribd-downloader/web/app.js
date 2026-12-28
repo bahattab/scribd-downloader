@@ -648,6 +648,32 @@ async function action(act,value){if(!selected.size&&!['pauseAll','resumeAll'].in
 Object.assign(en,{legacyViewer:'0.5 authorized Scribd viewer print in visible Chrome',legacyViewerHint:'Requires a freely downloadable original PDF; verifies printed pages against that original.',contentSearch:'Search sites',contentSearchDesc:'Find public catalogue records by title or keywords. Download access is checked separately.',contentAll:'All three sites',contentFind:'Search',contentVisibleChrome:'Use visible Google Chrome (temporary signed-out window)',contentIndex:'Use public web index if no official results (sends search phrase to Bing or DuckDuckGo).',contentAdd:'Add selected documents',contentSearching:'Searching public catalogues…',contentNoResults:'No confirmed matching public records returned.',contentSearchError:'Search could not complete.',contentUnverified:'Download availability unverified',contentOfficial:'Official catalogue',contentIndexProvider:'Public web index',contentOfficialLink:'Open official search',contentExternalIndex:'Open public web index',contentBrowserUnavailable:'Browser could not start',contentVisibleChromeStatus:'Visible Google Chrome (requested)',contentChromeWindow:'Native visible window observed',contentNavigationUnavailable:'Official search unavailable',contentResults:'Public records',contentPartial:'Coverage may be incomplete.',contentStatusResults:'Results',contentStatusNone:'No public cards returned',contentStatusUnavailable:'Unavailable',contentStatusDisabled:'Not used',contentOpen:'Open source',contentPodcast:'Open podcast options',contentKindDocument:'Document',contentKindPresentation:'Presentation',contentKindEbook:'E-book',contentKindAudiobook:'Audiobook',contentKindShow:'Podcast show',contentKindEpisode:'Podcast episode'});
 Object.assign(ar,{legacyViewer:'طباعة عارض Scribd المصرّح بها في Chrome المرئيّ (0.5)',legacyViewerHint:'يتطلّب ملفّ PDF أصليًّا مجانيّ التنزيل، وتُطابق الصفحات المطبوعة معه.',contentSearch:'البحث في المواقع',contentSearchDesc:'ابحث بالعنوان أو الكلمات المفتاحيّة في السجلّات العامّة. يُتحقّق من إتاحة التنزيل بشكل منفصل.',contentAll:'المواقع الثلاثة',contentFind:'بحث',contentVisibleChrome:'استخدام Google Chrome المرئيّ (نافذة مؤقّتة دون تسجيل دخول)',contentIndex:'استخدام فهرس الويب العامّ عند غياب النتائج الرسميّة (يُرسل عبارة البحث إلى Bing أو DuckDuckGo).',contentAdd:'إضافة المستندات المحدّدة',contentSearching:'جارٍ البحث في الفهارس العامّة…',contentNoResults:'لم تُستردّ نتائج عامّة مطابقة مؤكّدة.',contentSearchError:'تعذّر إكمال البحث.',contentUnverified:'إتاحة التنزيل غير مُتحقَّق منها',contentOfficial:'الكتالوج الرسميّ',contentIndexProvider:'فهرس الويب العامّ',contentOfficialLink:'فتح البحث الرسميّ',contentExternalIndex:'فتح فهرس الويب العامّ',contentBrowserUnavailable:'تعذّر تشغيل المتصفّح',contentVisibleChromeStatus:'Google Chrome المرئيّ (مطلوب)',contentChromeWindow:'تمّ رصد نافذة متصفّح مرئيّة',contentNavigationUnavailable:'البحث الرسميّ غير متاح',contentResults:'السجلّات العامّة',contentPartial:'قد تكون التغطية غير مكتملة.',contentStatusResults:'نتائج',contentStatusNone:'لم تظهر نتائج عامّة',contentStatusUnavailable:'غير متاح',contentStatusDisabled:'لم يُستخدم',contentOpen:'فتح المصدر',contentPodcast:'خيارات البودكاست',contentKindDocument:'مستند',contentKindPresentation:'عرض تقديميّ',contentKindEbook:'كتاب إلكترونيّ',contentKindAudiobook:'كتاب صوتيّ',contentKindShow:'برنامج بودكاست',contentKindEpisode:'حلقة بودكاست'});
 let contentGeneration=0,contentBusy=false,contentRecords=null,contentSelected=new Set();
+Object.assign(en,{contentQaExport:'Export QA report'});
+Object.assign(ar,{contentQaExport:'تصدير تقرير الاختبار'});
+// Candidate-only diagnostic: record only the three fixed public test cases.
+// No personal queries, queue state, cookies, profile data or document bytes.
+const qaQueries={scribd:'Research Process',slideshare:'Research Process',everand:'TED Talks Daily'};
+const qaObservations=new Map();
+function saveQaObservation(request,data){
+  if(!Object.hasOwn(qaQueries,request.platform)||request.query.trim()!==qaQueries[request.platform]||request.visibleChrome!==true||request.index!==false)return;
+  const result=data.platforms?.find(x=>x.platform===request.platform);
+  if(!result)return;
+  const cards=$$('#contentSearchResults .content-result');
+  const rendered=cards.map(el=>({title:el.querySelector('.content-result-body strong')?.textContent||'',url:el.querySelector('a[href]')?.getAttribute('href')||''}));
+  const rows=result.results.map(r=>({id:r.id,title:r.title,url:r.url,provider:r.provider,availability:r.availability}));
+  const b=result.browserEvidence||{};
+  qaObservations.set(request.platform,{platform:request.platform,query:request.query,at:new Date().toISOString(),count:rows.length,officialStatus:result.officialStatus,browserStatus:result.browserStatus,browserMode:result.browserMode,browserEvidence:{chrome:typeof b.chrome==='boolean'?b.chrome:null,headless:typeof b.headless==='boolean'?b.headless:null,visibleWindowObserved:typeof b.visibleWindowObserved==='boolean'?b.visibleWindowObserved:null,navigationStarted:typeof b.navigationStarted==='boolean'?b.navigationStarted:null},indexStatus:result.indexStatus,indexAttemptCount:result.indexAttempts?.length??null,warnings:result.warnings||[],renderedExactMetadata:cards.length===rows.length&&rows.every((row,i)=>row.title===rendered[i].title&&row.url===rendered[i].url),records:rows});
+  $('#contentQaExport').disabled=false;
+}
+$('#contentQaExport').onclick=async()=>{
+  try{
+    const health=await api('/api/health');
+    const report={version:health.version,kind:'user-operated-independent-qa',at:new Date().toISOString(),uiPlatform:navigator.platform,search:[...qaObservations.values()],releaseApproval:false,platformCaptureVerified:false};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='Free-Scribd-Downloader-0.6.16-Independent-QA.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(error){toast(t('contentSearchError')+' '+error.message)}
+};
+
 const contentNames={scribd:'Scribd',slideshare:'SlideShare',everand:'Everand'};
 const contentKinds={document:'contentKindDocument',presentation:'contentKindPresentation',ebook:'contentKindEbook',audiobook:'contentKindAudiobook',show:'contentKindShow',episode:'contentKindEpisode'};
 const contentStatuses={results:'contentStatusResults','no-public-cards':'contentStatusNone','no-results':'contentStatusNone',unavailable:'contentStatusUnavailable',disabled:'contentStatusDisabled'};
@@ -690,7 +716,7 @@ $('#contentSearch').onclick=openContentSearch;$('#menuContentSearch').onclick=op
 $('#contentSearchForm').onsubmit=async event=>{
   event.preventDefault();if(contentBusy)return;
   const generation=++contentGeneration;contentBusy=true;contentRecords=null;contentSelected.clear();$('#contentSearchResults').replaceChildren();$('#contentSearchStatus').textContent=t('contentSearching');contentSync();
-  try{const data=await api('/api/content-search',{query:$('#contentQuery').value,platform:$('#contentPlatform').value,index:$('#contentIndex').checked,visibleChrome:$('#contentVisibleChrome').checked});if(generation!==contentGeneration)return;contentRecords=data;renderContentSearch()}
+  try{const request={query:$('#contentQuery').value,platform:$('#contentPlatform').value,index:$('#contentIndex').checked,visibleChrome:$('#contentVisibleChrome').checked};const data=await api('/api/content-search',request);if(generation!==contentGeneration)return;contentRecords=data;renderContentSearch();saveQaObservation(request,data)}
   catch(error){if(generation===contentGeneration)$('#contentSearchStatus').textContent=t('contentSearchError')+' '+error.message}
   finally{if(generation===contentGeneration){contentBusy=false;contentSync()}}
 };

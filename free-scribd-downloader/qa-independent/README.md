@@ -1,0 +1,45 @@
+# Independent Windows candidate (0.6.16 — QA only, not a release)
+
+The installer in the GitHub Actions **build-only** artifact is a candidate for
+testing on a real Windows 10/11 desktop, outside GitHub Actions. It bundles
+Python, LibreOffice and OCR. Install in a separate test directory and keep the
+published v0.6.15 installer available. Do not replace an existing installation
+or use the production queue for this diagnostic. Chrome must already be
+installed. The candidate uses a separate temporary signed-out Chrome window.
+
+## Run on an interactive Windows computer
+
+1. Extract the QA archive. Check the setup EXE SHA-256 against the supplied
+   .sha256 file using Windows PowerShell `Get-FileHash -Algorithm SHA256 <file>`.
+   The installer is not a published release. Only run it if you trust this
+   repository and the expected digest matches. Install to a separate folder.
+2. Save existing work and close Free Scribd Downloader. Run the included
+   `Start-Independent-QA.cmd` next to the QA files; it asks for the installed EXE
+   location and starts it using an isolated temporary queue.
+3. In **Search sites**, leave visible Google Chrome checked, uncheck public web
+   index, and make **one** search per site:
+   - Scribd: Research Process
+   - SlideShare: Research Process
+   - Everand: TED Talks Daily
+4. Observe ordinary browser navigation. If the page presents a restriction or
+   challenge, record that outcome; don't attempt to automate or circumvent it.
+   Each search must finish before starting the next site.
+5. Click **Export QA report**. It exports the fixed test queries only, official
+   public result metadata shown in the UI, and native Chrome window evidence.
+   It does not export private user searches, cookies, profile contents, queue
+   paths, credentials, or document content. The result is a local JSON file;
+   you choose whether to share it. Keep the build identity JSON and checksum.
+6. Close the application. Confirm the temporary browser windows also close.
+   Manually tell the reviewer whether the test ran on your Windows desktop
+   outside the CI environment and whether you observed each window.
+7. If an official search succeeds, a separate acceptance test must demonstrate
+   capture of a genuinely complete publisher-authorized public document on
+   both document sites. Do not download a restricted preview or material
+   whose authorization cannot be established. Public free podcast access
+   is verified separately from a catalogue hit. If the source route is
+   unverified, stop and report it rather than claiming completion.
+
+The QA report deliberately never authorizes publication. Search success is not
+proof of capture success, and a user-run report alone is not independent
+verification of the device identity. This build-only workflow performs no
+official search; actual live acceptance must occur outside it.

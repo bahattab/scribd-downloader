@@ -1,0 +1,72 @@
+name: Windows 0.6.16 independent desktop QA package (build only)
+on:
+  push:
+    branches: [qa/independent-windows-0616]
+permissions:
+  contents: read
+concurrency:
+  group: fsd-independent-desktop-build
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: free-scribd-downloader
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare build tools and verified bundled runtimes
+        run: |
+          python -m pip install -r build/requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_ocr.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_office.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build-only regression checks (no live site search)
+        run: |
+          node --check web/app.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node qa-independent/check-report.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build non-release Windows installer and run offline packaging tests
+        run: python build_release.py
+      - name: Verify candidate artifacts with REA and record exact build identity
+        run: |
+          $out = 'qa-candidate'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $installer = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1)
+          $app = Get-Item dist/FreeScribdDownloader/FreeScribdDownloader.exe
+          if (-not $installer) { throw 'Installer not produced.' }
+          & npx --yes rea-agents@6.7.0 inspect-artifact $app.FullName --format json | Out-File -Encoding utf8 "$out/rea-app.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & npx --yes rea-agents@6.7.0 inspect-artifact $installer.FullName --format json | Out-File -Encoding utf8 "$out/rea-installer.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $candidateName='Free-Scribd-Downloader-0.6.16-Windows-QA-Setup.exe'
+          Copy-Item $installer.FullName "$out/$candidateName"
+          $installerHash=(Get-FileHash -Algorithm SHA256 "$out/$candidateName").Hash.ToLower()
+          "$installerHash  $candidateName" | Set-Content -Encoding ascii "$out/$candidateName.sha256"
+          @{commit=$env:GITHUB_SHA;version='0.6.16';installerSha256=$installerHash;appSha256=(Get-FileHash -Algorithm SHA256 $app.FullName).Hash.ToLower();buildOnly=$true;independentLiveAcceptance=$false;releaseApproval=$false} | ConvertTo-Json | Set-Content -Encoding ascii "$out/build-identity.json"
+          Copy-Item release/*self-test.json $out
+          Copy-Item qa-independent/README.md,qa-independent/Start-Independent-QA.cmd $out
+      - name: Preserve installer for independent user-run QA only (not a GitHub Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: 0.6.16-independent-Windows-QA-only
+          path: free-scribd-downloader/qa-candidate/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
