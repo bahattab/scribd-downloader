@@ -4,16 +4,16 @@
 #endif
 
 [Setup]
-AppId={{8AA82B60-04B9-4D7D-A605-BACBEFC40050}
-AppName=Free Scribd Downloader
+AppId={{4C7E21C7-CA61-4760-BA97-D2287D5F0616}
+AppName=Free Scribd Downloader QA
 AppVersion={#AppVersion}
-AppVerName=Free Scribd Downloader {#AppVersion}
+AppVerName=Free Scribd Downloader QA {#AppVersion}
 AppPublisher=bahattab
 AppPublisherURL=https://github.com/bahattab/scribd-downloader
 AppSupportURL=https://github.com/bahattab/scribd-downloader/issues
 AppUpdatesURL=https://github.com/bahattab/scribd-downloader/releases
-DefaultDirName={localappdata}\Programs\Free Scribd Downloader
-DefaultGroupName=Free Scribd Downloader
+DefaultDirName={localappdata}\Programs\Free Scribd Downloader QA 0.6.16
+DefaultGroupName=Free Scribd Downloader QA 0.6.16
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -26,7 +26,7 @@ UninstallDisplayIcon={app}\FreeScribdDownloader.exe
 CloseApplications=yes
 SetupLogging=no
 VersionInfoVersion={#AppVersion}
-VersionInfoDescription=Free Scribd Downloader setup
+VersionInfoDescription=Free Scribd Downloader QA setup
 
 ; Entire adjacent OCR and Office runtime trees are included; no downloader at install/run time.
 [Files]
@@ -36,11 +36,10 @@ Source: "..\dist\FreeScribdDownloader\*"; DestDir: "{app}"; Flags: ignoreversion
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Icons]
-Name: "{group}\Free Scribd Downloader"; Filename: "{app}\FreeScribdDownloader.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\Free Scribd Downloader"; Filename: "{app}\FreeScribdDownloader.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Free Scribd Downloader QA"; Filename: "{app}\FreeScribdDownloader.exe"; WorkingDir: "{app}"; Parameters: "--data-dir ""{localappdata}\FreeScribdDownloader-QA-0616"""
+Name: "{autodesktop}\Free Scribd Downloader QA"; Filename: "{app}\FreeScribdDownloader.exe"; WorkingDir: "{app}"; Parameters: "--data-dir ""{localappdata}\FreeScribdDownloader-QA-0616"""; Tasks: desktopicon
 
-[Run]
-Filename: "{app}\FreeScribdDownloader.exe"; Description: "Launch Free Scribd Downloader"; Flags: nowait postinstall skipifsilent
+; No automatic launch of the QA candidate at installation time.
 
 [Code]
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -49,6 +48,13 @@ var
   PinContents: AnsiString;
 begin
   Result := '';
+  { This is a diagnostic build. Never replace an existing program, including
+    the stable edition or an earlier QA candidate. }
+  if FileExists(ExpandConstant('{app}\FreeScribdDownloader.exe')) then
+  begin
+    Result := 'Choose an empty QA installation folder. This candidate will not replace an installed application.';
+    Exit;
+  end;
   OfficeDir := ExpandConstant('{app}\office');
   if DirExists(OfficeDir) then
   begin

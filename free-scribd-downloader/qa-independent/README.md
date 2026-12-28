@@ -2,9 +2,8 @@
 
 The installer in the GitHub Actions **build-only** artifact is a candidate for
 testing on a real Windows 10/11 desktop, outside GitHub Actions. It bundles
-Python, LibreOffice and OCR. Install in a separate test directory and keep the
-published v0.6.15 installer available. Do not replace an existing installation
-or use the production queue for this diagnostic. Chrome must already be
+Python, LibreOffice and OCR. The candidate has an independent installer identity, directory, shortcuts and QA queue. Keep the
+published v0.6.15 installer available. Do not manually select the stable application’s folder or use the production queue for this diagnostic. Chrome must already be
 installed. The candidate uses a separate temporary signed-out Chrome window.
 
 ## Run on an interactive Windows computer
@@ -12,7 +11,7 @@ installed. The candidate uses a separate temporary signed-out Chrome window.
 1. Extract the QA archive. Check the setup EXE SHA-256 against the supplied
    .sha256 file using Windows PowerShell `Get-FileHash -Algorithm SHA256 <file>`.
    The installer is not a published release. Only run it if you trust this
-   repository and the expected digest matches. Install to a separate folder.
+   repository and the expected digest matches. Keep the QA-specific default folder.
 2. Save existing work and close Free Scribd Downloader. Run the included
    `Start-Independent-QA.cmd` next to the QA files; it asks for the installed EXE
    location and starts it using an isolated temporary queue.
