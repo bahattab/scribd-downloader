@@ -11,7 +11,7 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import unquote, urljoin, urlsplit
 from documents import (BLOCKED_ROUTE, DOWNLOAD_LABEL, AUTH_LABEL, SCRIBD_PAGE,
-                       Unavailable, checked_url, fetch, html_type, name_for_url,
+                       Unavailable, PublicMethodNotOffered, checked_url, fetch, html_type, name_for_url,
                        public_image_url, safe_name, scribd_host, slideshare_host)
 from remote_images import MAX_REMOTE_IMAGES, normalize_image_urls
 
@@ -246,7 +246,8 @@ def _ordered_pages(parser,source):
         if len(numbered)>MAX_REMOTE_IMAGES:
             raise Unavailable('Public image indexes may contain at most 500 pages.')
     if not numbered:
-        raise Unavailable('No explicitly downloadable, numbered public publisher image pages were found.')
+        error=PublicMethodNotOffered if parser.title.strip() else Unavailable
+        raise error('No explicitly downloadable, numbered public publisher image pages were found.')
     if declared_scopes and not set.intersection(*declared_scopes):
         raise Unavailable('The public image downloads belong to separate index sections.')
     if len(counts)!=1:
@@ -280,6 +281,17 @@ def discover_image_pages(source,check,transport=fetch):
     return image_manifest_from_response(canonical,final,payload,mime,check)
 
 
+def parse_public_page(payload,mime,check):
+    if len(payload)>_MAX_HTML or not html_type(mime,payload):
+        raise Unavailable('The source is not a public HTML page image index.')
+    parser=_PageIndex()
+    parser.feed(payload.decode('utf-8-sig','replace'))
+    parser.close()
+    check()
+    if parser.access_blocked or _CHALLENGE.search(parser.title):
+        raise Unavailable('The source requires access verification or membership; no page images acquired.')
+    return parser
+
 def image_manifest_from_response(source,final,payload,mime,check):
     """Inspect the same ordinary public HTML response; do not re-fetch it.
 
@@ -294,12 +306,8 @@ def image_manifest_from_response(source,final,payload,mime,check):
             raise ValueError('The source redirected to a different document.')
     except ValueError as exc:
         raise Unavailable('The source redirected to a different or restricted document.') from exc
-    if len(payload)>_MAX_HTML or not html_type(mime,payload):
-        raise Unavailable('The source is not a public HTML page image index.')
-    parser=_PageIndex()
-    parser.feed(payload.decode('utf-8-sig','replace'))
-    parser.close()
-    check()
+    parser=parse_public_page(payload,mime,check)
     urls=_ordered_pages(parser,final)
     return {'urls':urls,'source':final,'pageCount':len(urls),
             'title':safe_name(parser.title or name_for_url(final)),'countVerified':True}
+

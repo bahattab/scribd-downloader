@@ -27,7 +27,12 @@ installed. The candidate uses a separate temporary signed-out Chrome window.
    public result metadata shown in the UI, and native Chrome window evidence.
    It does not export private user searches, cookies, profile contents, queue
    paths, credentials, or document content. The result is a local JSON file;
-   you choose whether to share it. Keep the build identity JSON and checksum.
+   you choose whether to share it. The filename is
+   `Free-Scribd-Downloader-0.6.16-Independent-QA.json`. It is normally in
+   the browser Downloads folder, not the transfer save folder. Open the browser's
+   downloads (Ctrl+J) and choose Show in folder to find it. If prompted, choose
+   a location yourself. Export before closing the application, then attach the
+   file to the review conversation. Keep the build identity JSON and checksum.
 6. Close the application. Confirm the temporary browser windows also close.
    Manually tell the reviewer whether the test ran on your Windows desktop
    outside the CI environment and whether you observed each window.
@@ -42,3 +47,4 @@ The QA report deliberately never authorizes publication. Search success is not
 proof of capture success, and a user-run report alone is not independent
 verification of the device identity. This build-only workflow performs no
 official search; actual live acceptance must occur outside it.
+

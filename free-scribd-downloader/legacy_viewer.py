@@ -30,7 +30,8 @@ from catalogue_browser import (_browser_paths,_chrome_paths,_native_visible_brow
     _release_owned_browser,_port_from_profile,_local_page_socket,_PageCDP,_CDPError)
 from documents import (checked_url, normalize_input_url, scribd_host, slideshare_host, SCRIBD_PAGE,
     PUBLIC_DOWNLOAD, PublicLinks, fetch, html_type, identify, Unavailable, MAX_SIZE,
-    safe_name, name_for_url, Interrupted)
+    safe_name, name_for_url, Interrupted, PublicMethodNotOffered)
+from image_discovery import parse_public_page
 
 STREAM_CHUNK=64*1024
 MAX_WIRE=512*1024
@@ -70,6 +71,7 @@ def verify_anonymous_original(source,check,progress,rate=0,transport=fetch):
     final=doc_validator(final)
     if not html_type(mime,payload):
         raise Unavailable('The regular Scribd viewer did not return a document page.')
+    public=parse_public_page(payload,mime,check)
     parser=PublicLinks();parser.feed(payload.decode('utf-8','replace'));parser.close()
     candidates=[]
     for link in parser.links[:20]:
@@ -78,7 +80,8 @@ def verify_anonymous_original(source,check,progress,rate=0,transport=fetch):
             if candidate not in candidates:candidates.append(candidate)
         except ValueError:continue
     if not candidates:
-        raise Unavailable('0.5 viewer export stopped: Scribd did not explicitly offer an anonymous original download for this document.')
+        error=PublicMethodNotOffered if public.title.strip() and not public.malformed else Unavailable
+        raise error('0.5 viewer export stopped: Scribd did not explicitly offer an anonymous original download for this document.')
     # Never retry other routes after an official link is denied. The ordinary
     # anonymous original must be a complete readable PDF before any rendering.
     download_validator=lambda value:_official_file_url(value,expected)
@@ -337,3 +340,4 @@ def acquire_viewer_export(source,check,progress,rate=0,*,transport=fetch,rendere
     return data,'pdf',title,{'source':final,'originalDownload':direct,'pages':expected,
         'originalSha256':hashlib.sha256(original).hexdigest(),'matchedTextOrder':True,
         'generatedSha256':hashlib.sha256(data).hexdigest(),**browser_evidence}
+

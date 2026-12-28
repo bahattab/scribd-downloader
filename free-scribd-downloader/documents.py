@@ -45,6 +45,12 @@ def explicit_file(path):
     return Path(path).suffix.lower().lstrip('.') in EXTS
 
 class Unavailable(Exception): pass
+class PublicMethodNotOffered(Unavailable):
+    """A normal public page explicitly lacks this optional acquisition method.
+
+    Never use for access denial, incomplete/ambiguous content, or transport errors.
+    """
+
 class NoPublicDownloadLink(Unavailable):
     """A normal public platform HTML page did not offer a whole-file link.
 
@@ -422,3 +428,4 @@ def save_unique(folder,title,extension,data,check,max_size=MAX_SIZE):
             return str(out)
         except BaseException:out.unlink(missing_ok=True);raise
     raise Unavailable('Too many duplicate filenames.')
+

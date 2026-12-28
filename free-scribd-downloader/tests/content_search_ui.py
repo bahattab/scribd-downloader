@@ -40,22 +40,52 @@ def main():
                     assert all(j['status']=='Paused' for j in jobs)
                     expect(page.locator('#addDialog')).not_to_be_visible()
                     page.locator('#add').click();page.locator('#links').fill('https://www.scribd.com/document/493650750/Research-Process')
-                    page.locator('#legacyViewer').check();expect(page.locator('#useOfficial')).not_to_be_checked()
-                    page.locator('#useOfficial').check();expect(page.locator('#legacyViewer')).not_to_be_checked()
-                    page.locator('#legacyViewer').check();page.locator('#addPaused').check()
-                    page.locator('#submitAdd').click()
-                    jobs=wait_until(lambda:engine.state()['jobs'] if len(engine.state()['jobs'])==3 else None,'viewer queued')
-                    assert any(j['sourceType']=='legacy_viewer' for j in jobs)
+                    for checkbox in ('#legacyViewer','#useOfficial','#autoImageOcr'):
+                        page.locator(checkbox).check()
+                    for checkbox in ('#legacyViewer','#useOfficial','#autoImageOcr'):
+                        expect(page.locator(checkbox)).to_be_checked()
+                    page.locator('#autoOcrLanguage').select_option('eng')
+                    page.locator('#addPaused').check();page.locator('#submitAdd').click()
+                    jobs=wait_until(lambda:engine.state()['jobs'] if len(engine.state()['jobs'])==3 else None,'multi-method job queued')
+                    job=next(j for j in jobs if j['sourceType']=='multi')
+                    assert job['acquisitionModes']==['legacy_viewer','image_auto','official']
+                    assert job['requestedOcrLanguage']=='eng'
                     expect(page.locator('#addDialog')).not_to_be_visible()
+                    row=page.locator('#rows tr[data-id="'+job['id']+'"]')
+                    row.locator('.name-cell').dblclick()
+                    expect(page.locator('#editDialog')).to_be_visible()
+                    for checkbox in ('#editLegacyViewer','#editUseOfficial','#editAutoImageOcr'):
+                        expect(page.locator(checkbox)).to_be_checked()
+                    expect(page.locator('#editAutoOcrLanguage')).to_have_value('eng')
+                    page.locator('#editLegacyViewer').uncheck()
+                    page.locator('#editUseOfficial').uncheck()
+                    page.locator('#editAutoOcrLanguage').select_option('ara')
+                    page.locator('#editAuthorized').check()
+                    page.locator('#editSubmit').click()
+                    def edited():
+                        j=next(j for j in engine.state()['jobs'] if j['id']==job['id'])
+                        return j if j['sourceType']=='image_auto' else None
+                    changed=wait_until(edited,'changed acquisition selection')
+                    assert changed['acquisitionModes']==['image_auto']
+                    assert changed['requestedOcrLanguage']=='ara' and changed['status']=='Paused'
+                    expect(page.locator('#editDialog')).not_to_be_visible()
+                    row.locator('.name-cell').dblclick()
+                    expect(page.locator('#editDialog')).to_be_visible()
+                    expect(page.locator('#editAutoImageOcr')).to_be_checked()
+                    expect(page.locator('#editLegacyViewer')).not_to_be_checked()
+                    expect(page.locator('#editUseOfficial')).not_to_be_checked()
+                    expect(page.locator('#editAutoOcrLanguage')).to_have_value('ara')
+                    page.locator('[data-close=editDialog]').first.click()
                     page.locator('#contentSearch').click()
                     expect(page.locator('.content-result')).to_have_count(6)
                     page.locator('.content-result button').first.click();expect(page.locator('#podcastDialog')).to_be_visible()
                     assert 'everand.com/podcast-show/' in page.locator('#podcastUrl').input_value()
                     page.locator('[data-close=podcastDialog]').first.click()
                     assert not errors,errors
-                    report.update(ok=True,sites=3,results=6,bulkQueued=2,viewerMode=True,podcastAction=True,browserErrors=errors)
+                    report.update(ok=True,sites=3,results=6,bulkQueued=2,viewerMode=True,multiMode=True,editableModes=True,podcastAction=True,browserErrors=errors)
                     browser.close()
             finally:engine.close()
     finally:
         args.report.parent.mkdir(exist_ok=True,parents=True);args.report.write_text(json.dumps(report,indent=2),encoding='utf-8')
 if __name__=='__main__':main()
+

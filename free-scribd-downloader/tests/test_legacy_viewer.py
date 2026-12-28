@@ -105,13 +105,15 @@ class LegacyViewerTest(unittest.TestCase):
                 with self.assertRaises(ValueError):observe_public_viewer(url)
                 launch.assert_not_called()
 
-    def test_queue_mode_exclusive(self):
+    def test_queue_multimode_selection(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);m=TransferManager(root/'state',default_folder=root)
             try:
                 ids=m.add([URL],['pdf'],'',str(root),True,True,legacy_viewer=True)['ids']
                 self.assertEqual(m.jobs[0]['sourceType'],'legacy_viewer')
-                with self.assertRaises(ValueError):m.add([URL],['pdf'],'',str(root),True,True,official=True,legacy_viewer=True)
+                combined=m.add([URL],['pdf'],'',str(root),True,True,official=True,legacy_viewer=True)['ids']
+                self.assertEqual(len(combined),1)
+                self.assertEqual(m.jobs[-1]['acquisitionModes'],['legacy_viewer','official'])
                 self.assertEqual(len(ids),1)
             finally:m.close()
 
@@ -128,3 +130,4 @@ if __name__=='__main__':
         print(json.dumps(report,indent=2))
         raise SystemExit(0 if report.get('ok') is True else 1)
     unittest.main()
+
