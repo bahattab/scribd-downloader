@@ -51,16 +51,16 @@ def _attempt(browser,url,validate,project,*,visible=False,evidence=None):
             # retry a site after a challenge or a navigation attempt.
             with _STARTUP_LOCK:
                 proc=_start_owned_browser(_browser_args(browser,profile,visible),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
-                ws_url=None;startup=time.monotonic()+12
+                ws_url=None;startup=time.monotonic()+25
                 while proc.poll() is None and time.monotonic()<startup:
                     port=_port_from_profile(profile)
-                    if port:
+                    if port and not ws_url:
                         try:ws_url=_local_page_socket(port,.6)
                         except (OSError,http.client.HTTPException,ValueError):pass
-                        if ws_url:
-                            window=_native_visible_browser_window(proc.pid) if visible else None
-                            evidence['visibleWindowObserved']=window
-                            if not visible or os.name!='nt' or window is True:break
+                    if ws_url:
+                        window=_native_visible_browser_window(proc.pid) if visible else None
+                        evidence['visibleWindowObserved']=window
+                        if not visible or os.name!='nt' or window is True:break
                     time.sleep(.15)
                 if not ws_url or (visible and os.name=='nt' and evidence['visibleWindowObserved'] is not True):
                     evidence['startupReason']='No isolated Chrome debugging page or visible native window.'
@@ -110,8 +110,11 @@ def render_cards(url,validate,project,*,browsers=None,visible=False,evidence=Non
         return None
     # A second installed browser is tried only when the first could not start
     # and no site navigation occurred. No challenge retries or identity changes.
-    for browser in available[:2]:
+    for browser in (available[:2] if len(available)>1 else available*2):
         result=_attempt(browser,url,validate,project,visible=visible,evidence=evidence)
-        if result is not None:return result
+        if result is not None:
+            evidence.pop("startupReason",None)
+            return result
+        if evidence.get("navigationStarted"):break
     return None
 
