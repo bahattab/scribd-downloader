@@ -1,0 +1,59 @@
+import unittest
+from urllib.parse import urlsplit
+from content_search import search_public_content, parse_official, parse_index, official_url
+from documents import Unavailable
+
+CARDS={
+'scribd':b'<a href="/document/493650750/Research-Process">Research Process</a><a href="/doc/493650750/duplicate">Research Process</a><a hidden href="/doc/99/hidden">Research Process secret</a><script><a href="/doc/98/a">Research Process</a></script>',
+'slideshare':b'<a href="/slideshow/research-process/12345"><img alt="Research Process presentation"></a><a href="https://evil.org/slideshow/research/123">Research Process</a>',
+'everand':b'<a href="/book/42/Research-Process">Research Process book</a><a href="/audiobook/43/Research-Process">Research Process audio</a><a href="/podcast-show/44/Research-Process">Research Process podcast</a><a href="/listen/podcast/45">Research Process episode</a>',
+}
+class ContentSearchTest(unittest.TestCase):
+    def test_three_sites_and_actions(self):
+        def transport(url,*args,**kwargs):
+            kwargs['url_validator'](url)
+            platform=next(p for p in CARDS if p in urlsplit(url).hostname)
+            return CARDS[platform],'text/html','',url
+        result=search_public_content('Research Process',transport=transport)
+        self.assertEqual(result['total'],6)
+        self.assertFalse(result['partial'])
+        self.assertEqual([len(p['results']) for p in result['platforms']],[1,1,4])
+        self.assertEqual({r['action'] for p in result['platforms'] for r in p['results']},{'document','open','podcast'})
+        self.assertTrue(all(r['availability']=='unverified' for p in result['platforms'] for r in p['results']))
+    def test_public_index_and_partial(self):
+        calls=[]
+        def transport(url,*args,**kwargs):
+            calls.append(url);kwargs['url_validator'](url)
+            if 'bing.com' not in url:raise Unavailable('Challenge')
+            return (b'<rss><channel><item><title>Research Process</title><link>https://www.scribd.com/doc/20/research</link></item><item><title>Research Process</title><link>https://evil.org/doc/10</link></item></channel></rss>','application/rss+xml','',url)
+        result=search_public_content('Research Process','scribd',transport=transport)
+        self.assertEqual(result['total'],1)
+        self.assertTrue(result['partial'])
+        self.assertEqual(result['platforms'][0]['results'][0]['provider'],'web-index')
+        self.assertEqual(len(calls),2)
+        calls.clear()
+        result=search_public_content('Research Process','scribd',False,transport=transport)
+        self.assertEqual(result['total'],0)
+        self.assertEqual(len(calls),1)
+    def test_challenge_and_redirect_reject(self):
+        with self.assertRaises(Unavailable):parse_official(b'<title>Client Challenge</title>',official_url('scribd','test'),'scribd')
+        with self.assertRaises(Unavailable):parse_index(b'<!DOCTYPE rss><rss/>','scribd')
+        def transport(url,*args,**kwargs):
+            kwargs['url_validator']('https://www.scribd.com/document/3/test')
+            raise AssertionError('wrong redirect accepted')
+        self.assertEqual(search_public_content('test','scribd',False,transport=transport)['total'],0)
+    def test_validate_query_and_platform(self):
+        for args in [('x','all'),('test','invalid'),('a\nb','scribd')]:
+            with self.assertRaises(ValueError):search_public_content(*args)
+
+class RenderedSearchTest(unittest.TestCase):
+    def test_actual_rendered_public_cards(self):
+        import os
+        from urllib.parse import quote
+        from catalogue_browser import _browser_paths
+        from catalogue_cards import render_cards
+        browser=[os.environ['FSD_TEST_CHROMIUM']] if os.environ.get('FSD_TEST_CHROMIUM') else _browser_paths()
+        if not browser:self.skipTest('No browser installed.')
+        source='data:text/html,'+quote('<html><body><script>setTimeout(()=>{let a=document.createElement("a");a.href="https://www.scribd.com/document/123/Research";a.textContent="Research Process";document.body.append(a)},500)</script></body></html>')
+        links=render_cards(source,lambda u:self.assertEqual(u,source),lambda rows:rows,browsers=browser)
+        self.assertEqual(links,[{'url':'https://www.scribd.com/document/123/Research','title':'Research Process'}])

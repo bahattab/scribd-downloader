@@ -95,3 +95,15 @@
 #imageMode{padding:8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--fg)}
 #remoteImageArea,#localImageArea{display:flex;flex-direction:column;gap:7px}
 #remoteImageLinks{min-height:115px;direction:ltr;text-align:left;resize:vertical}
+#contentSearchDialog{width:min(940px,94vw)}
+#contentSearchForm{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#contentQuery{flex:1;min-width:150px;margin:0}
+#contentPlatform{width:auto;min-width:140px}
+#contentSearchResults{display:grid;gap:12px;margin-top:10px}
+.content-site{border:1px solid var(--line);padding:12px;border-radius:8px;min-width:0}
+.content-site-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.content-result{display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0;flex-wrap:wrap}
+.content-result input[type=checkbox]{width:auto;margin:0}
+.content-result-body{flex:1;min-width:160px;overflow-wrap:anywhere;display:grid;gap:4px}
+.content-result-body small{font-size:11px}
+.content-result a,.content-site-head a{font-size:12px}

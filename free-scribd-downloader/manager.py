@@ -13,6 +13,7 @@ from clipboard_links import public_input_url
 from remote_images import normalize_image_urls, acquire_image_pdf, acquire_image_ocr
 from image_discovery import image_source_url, discover_image_pages, image_manifest_from_response
 from ocr_pipeline import OCR_LANGUAGES
+from legacy_viewer import viewer_document_url, acquire_viewer_export
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -118,17 +119,18 @@ class TransferManager:
                    and set(j['formats'])==set(formats)
                    and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'}
                    for j in self.jobs)
-    def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False,image_ocr=None):
+    def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False,image_ocr=None,legacy_viewer=False):
         if authorized is not True:raise ValueError('Confirm permission to download or convert these files.')
         if not isinstance(formats,list) or not formats or any(f not in FORMATS for f in formats):raise ValueError('Choose PDF, DOCX, or TXT.')
         formats=list(dict.fromkeys(formats)); category=category_name(category)
+        if type(legacy_viewer) is not bool or (legacy_viewer and (local or official or image_ocr is not None)):raise ValueError('Choose one acquisition mode.')
         if type(official) is not bool or (local and official) or (image_ocr is not None and (local or official or not isinstance(image_ocr,str) or image_ocr not in OCR_LANGUAGES)):raise ValueError('Invalid source mode or OCR language.')
         if local:
             sources=[local[0]]; title=safe_name(local[0]);kind=identify(local[1],filename=local[0])
         else:
             if not isinstance(urls,list) or not 1<=len(urls)<=100:raise ValueError('Enter 1–100 URLs per batch.')
-            sources=list(dict.fromkeys((image_source_url if image_ocr else normalize_input_url)(x) for x in urls))
-        source_type='local' if local else 'official' if official else 'image_auto' if image_ocr else 'url'
+            sources=list(dict.fromkeys((viewer_document_url if legacy_viewer else image_source_url if image_ocr else normalize_input_url)(x) for x in urls))
+        source_type='local' if local else 'official' if official else 'legacy_viewer' if legacy_viewer else 'image_auto' if image_ocr else 'url'
         # Validate the entire batch before modifying the queue.
         specs={url:request_for(url) for url in sources} if official else {}
         staged=[];duplicates=0
@@ -316,9 +318,9 @@ class TransferManager:
                 category=values['category']
                 job['category']=category_name(category)
             if 'source' in values and values['source']!=job['source']:
-                if source_type not in {'url','official'}:raise ValueError('This source link is read-only.')
+                if source_type not in {'url','official','legacy_viewer'}:raise ValueError('This source link is read-only.')
                 if not isinstance(values['source'],str):raise ValueError('Enter a valid source URL.')
-                job['source']=public_input_url(values['source'])
+                job['source']=viewer_document_url(values['source']) if source_type=='legacy_viewer' else public_input_url(values['source'])
             if 'folder' in values and values['folder']!=job['folder']:
                 if not isinstance(values['folder'],str) or not values['folder'].strip():raise ValueError('Select an existing save directory.')
                 job['folder']=existing_folder(values['folder'])
@@ -334,13 +336,13 @@ class TransferManager:
                 if original['outputs'] or original['status']=='Completed':raise ValueError('Source, folder and formats cannot change after an output is saved.')
                 if values.get('authorized') is not True:raise ValueError('Confirm permission to apply these transfer changes.')
                 spec=request_for(job['source']) if source_type=='official' else None
-                if source_type in {'url','official'} and self.duplicate_document(job['source'],source_type,job['formats'],spec,job['id']):
+                if source_type in {'url','official','legacy_viewer'} and self.duplicate_document(job['source'],source_type,job['formats'],spec,job['id']):
                     raise ValueError('An equivalent transfer is already in the queue.')
                 if source_type=='official':
                     job.update(official=spec,identityVerified=False,candidates=[])
                     job.pop('confirmation',None);job.pop('kind',None)
-                elif source_type=='url':
-                    for key in ('kind','acquisitionMethod','imageUrls','expectedPages','imageSource','imageCountVerified','ocrLanguage','ocrEvidence'):
+                elif source_type in {'url','legacy_viewer'}:
+                    for key in ('kind','acquisitionMethod','imageUrls','expectedPages','imageSource','imageCountVerified','ocrLanguage','ocrEvidence','viewerEvidence'):
                         job.pop(key,None)
                 if source_changed and not job.get('customTitle'):
                     job['title']=(spec['title']+(' - Official edition' if spec['url'] else ' - Official search')
@@ -452,6 +454,13 @@ class TransferManager:
         try:
             if j['sourceType']=='local':
                 data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
+            elif j['sourceType']=='legacy_viewer':
+                data,kind,title,proof=acquire_viewer_export(j['source'],check,progress,self.settings['rate'])
+                if j['outputs'] and j.get('viewerEvidence',{}).get('originalSha256')!=proof['originalSha256']:
+                    raise Unavailable('The anonymous original changed since the previous output.')
+                update(acquisitionMethod='legacy-authorized-viewer',viewerEvidence=proof)
+                with self.lock:
+                    self.log(j,'0.5 normal browser PDF print; page count and text order verified against the anonymous original.');self.save()
             elif j['sourceType'] in {'imageurls','image_auto'}:
                 spec=None
                 if j['sourceType']=='image_auto':
@@ -539,7 +548,7 @@ class TransferManager:
                 except Exception as e:
                     with self.lock:j['formatErrors'][fmt]=str(e);self.log(j,f'{fmt.upper()}: {e}')
                 update(progress=85+round(14*(i+1)/len(j['formats'])))
-            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j['sourceType']=='official' else ' Generated from complete public page downloads.' if j.get('acquisitionMethod')=='legacy-public-pages' else '')
+            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j['sourceType']=='official' else ' Verified viewer-generated PDF.' if j.get('acquisitionMethod')=='legacy-authorized-viewer' else ' Generated from complete public page downloads.' if j.get('acquisitionMethod')=='legacy-public-pages' else '')
         except Interrupted:status='Interrupted';message='Transfer stopped; resume restarts file acquisition.'
         except TemporaryFailure as e:
             message=str(e)

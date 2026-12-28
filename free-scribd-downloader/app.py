@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,unquote,parse_qs,quote
 from manager import ManagerClosed, TransferManager,fixture_pdf,MAX_SIZE
 from documents import safe_name
+from content_search import search_public_content
 from image_import import images_to_pdf, MAX_IMAGE_COUNT, MAX_IMAGE_INPUT_BYTES
 from browser_handoff import BrowserHandoffs, extension_origin
 from catalogue_browser import stop_owned_catalogue_browsers
@@ -123,7 +124,7 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
                     if p=='/api/desktop-lease':
                         if v!={}:raise ValueError('Invalid desktop lease request.')
                         return self.desktop_stream()
-                    elif p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False),image_ocr=v.get('imageOcr'))
+                    elif p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False),image_ocr=v.get('imageOcr'),legacy_viewer=v.get('legacyViewer',False))
                     elif p=='/api/image-urls':result=manager.add_image_urls(v.get('urls'),v.get('title'),v.get('folder',''),v.get('authorized'),v.get('paused',False),v.get('expectedPages'),v.get('ocr'),v.get('formats'))
                     elif p=='/api/edit-job':result=manager.edit_job(v)
                     elif p=='/api/clipboard-links':
@@ -138,6 +139,7 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
                         if v!={}:raise ValueError('Invalid clipboard focus request.')
                         result={'focused':bool(desktop_window and manager.settings.get('clipboardMonitor') and raise_clipboard_window())}
                     elif p=='/api/podcast-preview':result=manager.preview_podcasts(v.get('url'))
+                    elif p=='/api/content-search':result=search_public_content(v.get('query'),v.get('platform','all'),v.get('index',True))
                     elif p=='/api/podcast-search':result=manager.search_podcasts(v.get('query'),v.get('kind','all'),v.get('page',1),v.get('source','auto'),v.get('visible',False))
                     elif p=='/api/browser-handoff-start':result=handoffs.start(v.get('query'),v.get('kind','all'),v.get('page',1),self.server.server_port,extension_folder)
                     elif p=='/api/browser-handoff-status':result=handoffs.status(v.get('token'))

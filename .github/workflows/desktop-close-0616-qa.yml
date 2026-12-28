@@ -41,6 +41,8 @@ jobs:
           python tests/platform_direct_qa.py --report qa/platform-direct-qa.json
       - name: Live HTTPS 0.5-style fallback on project-owned original pages
         run: python tests/legacy_page_live_qa.py --report qa/legacy-page-live-qa.json
+      - name: Actual unified catalogue and authorized v0.5 viewer observations
+        run: python tests/content_search_live_qa.py --report qa/content-search-live-qa.json
       - name: Prepare official hash-pinned offline LibreOffice
         run: |
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_office.ps1
@@ -52,6 +54,8 @@ jobs:
           python tests/test_desktop_close.py --browser --report qa/desktop-close-browser.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/add_without_checkbox_smoke.py --report qa/add-without-checkbox.json
+      - name: Unified catalogue browser UI and queue regression
+        run: python tests/content_search_ui.py --report qa/content-search-ui.json
       - name: Build private offline test installer (do not publish)
         run: python build_release.py
       - name: Inspect native Windows artifacts with REA
