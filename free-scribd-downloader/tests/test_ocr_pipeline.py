@@ -96,13 +96,19 @@ class OcrPipelineTests(unittest.TestCase):
 
     @unittest.skipUnless(ocr_available('ara'), 'Local Tesseract Arabic model unavailable')
     def test_actual_arabic_ocr_sidecar(self):
-        # Visually-ordered presentation-form glyphs deliberately avoid a
-        # test-only dependency on an RTL shaping engine on Windows.
-        visual = 'ﺰﻳﺰﻌﻟﺍ ﺪﺒﻋ ﻚﻠﻤﻟﺍ ﺔﻌﻣﺎﺟ'
+        # Fixed original test pixels avoid differing Windows/Unix font
+        # coverage and RTL shaping. Crop the Arabic line from the public
+        # bilingual project fixture without changing any glyph pixels.
+        fixture = Path(__file__).parent / 'fixtures' / 'ocr-page-002.png'
+        with Image.open(fixture) as source:
+            with source.crop((0, 160, 1500, 500)) as arabic_line:
+                buffer = io.BytesIO()
+                arabic_line.save(buffer, format='PNG')
+                payload = buffer.getvalue()
         expected = 'جامعة الملك عبد العزيز'
         for language in ('ara', 'eng+ara') if ocr_available('eng+ara') else ('ara',):
             with self.subTest(language=language):
-                pdf, text = ocr_page('arabic.png', page_bytes(visual), language, lambda: None)
+                pdf, text = ocr_page('arabic.png', payload, language, lambda: None)
                 self.assertEqual(text, expected)
                 document = PdfReader(io.BytesIO(pdf))
                 self.assertEqual(len(document.pages), 1)
