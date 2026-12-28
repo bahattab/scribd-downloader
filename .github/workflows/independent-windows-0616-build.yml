@@ -24,7 +24,7 @@ jobs:
           node-version: '24'
       - name: Prepare build tools and verified bundled runtimes
         run: |
-          python -m pip install -r build/requirements.txt
+          python -m pip install -r build/requirements.txt "mutagen>=1.47,<2"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup --yes --no-progress
