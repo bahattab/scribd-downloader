@@ -2,6 +2,7 @@
 # Run from the repository root or any directory, on a disposable build host.
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path $PSScriptRoot 'ocr-runtime'
+$extracted = Join-Path $PSScriptRoot 'ocr-extract'
 $installer = Join-Path $env:TEMP 'fsd-tesseract-5.5.0.20241111.exe'
 $installerUrl = 'https://github.com/tesseract-ocr/tesseract/releases/download/5.5.0/tesseract-ocr-w64-setup-5.5.0.20241111.exe'
 # Public checksum in pinned Chocolatey package's legal/VERIFICATION.txt.
@@ -16,20 +17,34 @@ function Fetch-File([string] $url, [string] $destination) {
     & curl.exe --fail --location --retry 4 --retry-all-errors --max-time 120 --retry-max-time 240 --output $destination $url
     if ($LASTEXITCODE -ne 0) { throw "Download failed: $url" }
 }
-# Only delete the dedicated, generated build directory. The installer directory
-# switch is last, as required by the upstream NSIS installer.
-if (Test-Path -LiteralPath $runtime) { Remove-Item -LiteralPath $runtime -Recurse -Force }
+# Extract the checksum-verified NSIS payload instead of invoking its
+# multi-user setup, which can override /D or reuse a machine installation.
+# This avoids registry and PATH changes on the build host.
+foreach ($dir in @($runtime, $extracted)) {
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+}
 try {
     Fetch-File $installerUrl $installer
     if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $installerSha) {
         throw 'Pinned Tesseract installer SHA-256 mismatch.'
     }
-    $p = Start-Process -FilePath $installer -ArgumentList @('/S', "/D=$runtime") -Wait -PassThru
-    if ($p.ExitCode -ne 0) { throw "Tesseract installer exit code: $($p.ExitCode)" }
+    $sevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+    if (-not (Test-Path -LiteralPath $sevenZip)) {
+        $sevenZip = (Get-Command 7z.exe -ErrorAction Stop).Source
+    }
+    & $sevenZip x -y "-o$extracted" $installer
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to extract verified upstream NSIS runtime.' }
+    $candidates = @(Get-ChildItem -LiteralPath $extracted -Recurse -File -Filter 'tesseract.exe')
+    if ($candidates.Count -ne 1) { throw 'Expected exactly one Tesseract executable in extracted payload.' }
+    $payload = $candidates[0].Directory.FullName
+    New-Item -ItemType Directory -Path $runtime | Out-Null
+    Get-ChildItem -LiteralPath $payload -Force |
+        Where-Object { $_.Name -notin @('$PLUGINSDIR','[NSIS].nsi') } |
+        Copy-Item -Destination $runtime -Recurse -Force
     $tesseract = Join-Path $runtime 'tesseract.exe'
     $tessdata = Join-Path $runtime 'tessdata'
     if (-not (Test-Path -LiteralPath $tesseract) -or -not (Test-Path -LiteralPath $tessdata)) {
-        throw 'Pinned Tesseract runtime did not install to the requested build directory.'
+        throw 'Pinned Tesseract runtime or tessdata folder is absent from the extracted payload.'
     }
     $dataSource = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/$dataCommit"
     foreach ($entry in $blobHashes.GetEnumerator()) {
@@ -68,4 +83,5 @@ Bundled Windows dependencies and their notices are retained from the upstream in
     Write-Host "OCR runtime prepared: $runtime"
 } finally {
     if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force }
+    if (Test-Path -LiteralPath $extracted) { Remove-Item -LiteralPath $extracted -Recurse -Force }
 }
