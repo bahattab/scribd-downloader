@@ -25,7 +25,7 @@ class ContentSearchTest(unittest.TestCase):
         calls=[]
         def transport(url,*args,**kwargs):
             calls.append(url);kwargs['url_validator'](url)
-            if 'bing.com' not in url:raise Unavailable('Challenge')
+            if urlsplit(url).hostname!='www.bing.com':raise Unavailable('Challenge')
             return (b'<rss><channel><item><title>Research Process</title><link>https://www.scribd.com/doc/20/research</link></item><item><title>Research Process</title><link>https://evil.org/doc/10</link></item></channel></rss>','application/rss+xml','',url)
         result=search_public_content('Research Process','scribd',transport=transport)
         self.assertEqual(result['total'],1)
@@ -56,7 +56,7 @@ class SiteApiTest(unittest.TestCase):
         slides={'data':{'search':{'slideshows':{'edges':[{'node':{'canonicalUrl':'https://www.slideshare.net/slideshow/deck/9','title':'Deck','totalSlides':18,'user':{'name':'C'}}},{'node':None}]}}}}
         def transport(url,*args,**kwargs):
             kwargs['url_validator'](url)
-            if 'scribd' in url:
+            if urlsplit(url).hostname=='www.scribd.com':
                 self.assertIsNone(kwargs['post']);return json.dumps(scribd).encode(),'application/json',None,url
             self.assertEqual(json.loads(kwargs['post'])['variables']['query'],'Research Process')
             return json.dumps(slides).encode(),'application/json',None,url
@@ -111,8 +111,8 @@ class IndependentIndexTest(unittest.TestCase):
         calls=[]
         def transport(url,*args,**kwargs):
             calls.append(url);kwargs['url_validator'](url)
-            if 'slideshare.net' in urlsplit(url).hostname:raise Unavailable('Client Challenge')
-            if 'bing.com' in url:return b'<rss><channel/></rss>','application/rss+xml','',url
+            if urlsplit(url).hostname=='www.slideshare.net':raise Unavailable('Client Challenge')
+            if urlsplit(url).hostname=='www.bing.com':return b'<rss><channel/></rss>','application/rss+xml','',url
             return payload,'text/html','',url
         result=search_public_content('Research Process','slideshare',transport=transport)
         row=result['platforms'][0]
