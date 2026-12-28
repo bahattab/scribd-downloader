@@ -39,6 +39,11 @@ POLL_SECONDS = .45
 # Limit simultaneous isolated browsers even if the local HTTP API is called
 # repeatedly. Never block a request indefinitely waiting for a browser slot.
 _BROWSER_SLOTS = threading.BoundedSemaphore(2)
+# API searches can be running on a daemon request thread when the desktop
+# window closes. Track only processes this module starts with private profiles.
+_OWNED_BROWSERS = set()
+_OWNED_LOCK = threading.Lock()
+_OWNED_CLOSING = False
 _HOSTS = {'www.everand.com', 'everand.com'}
 _PORT_PATH = re.compile(r'/devtools/browser/[A-Za-z0-9_-]{8,100}')
 _PAGE_ID = re.compile(r'[A-Za-z0-9_-]{8,100}')
@@ -166,6 +171,36 @@ def _stop_browser(proc):
             proc.wait(timeout=1)
         except (OSError, subprocess.SubprocessError):
             pass
+
+
+def _start_owned_browser(argv, **kwargs):
+    with _OWNED_LOCK:
+        if _OWNED_CLOSING:
+            raise OSError('Desktop engine is shutting down.')
+        proc = subprocess.Popen(argv, **kwargs)
+        _OWNED_BROWSERS.add(proc)
+        return proc
+
+
+def _release_owned_browser(proc):
+    with _OWNED_LOCK:
+        if proc in _OWNED_BROWSERS:
+            try:
+                _stop_browser(proc)
+            finally:
+                _OWNED_BROWSERS.discard(proc)
+
+
+def stop_owned_catalogue_browsers():
+    """Shutdown only our isolated browser trees, with no later launches."""
+    global _OWNED_CLOSING
+    with _OWNED_LOCK:
+        _OWNED_CLOSING = True
+        for proc in list(_OWNED_BROWSERS):
+            try:
+                _stop_browser(proc)
+            finally:
+                _OWNED_BROWSERS.discard(proc)
 
 
 def _port_from_profile(profile):
@@ -613,7 +648,7 @@ def _attempt(browser, url, wanted, start, deadline, visible):
             flags = ({'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) |
                        (0 if visible else getattr(subprocess, 'CREATE_NO_WINDOW', 0))} if os.name == 'nt'
                      else {'start_new_session': True})
-            proc = subprocess.Popen(_browser_args(browser, profile, visible),
+            proc = _start_owned_browser(_browser_args(browser, profile, visible),
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, **flags)
             ws_url = None
@@ -685,7 +720,7 @@ def _attempt(browser, url, wanted, start, deadline, visible):
                            diagnostics=page.diagnostics() if page else {}), navigated
         finally:
             if proc is not None:
-                _stop_browser(proc)
+                _release_owned_browser(proc)
 
 
 def render_public_catalogue(url, visible=False):

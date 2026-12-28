@@ -284,10 +284,10 @@ def run_test(args, scratch, screenshots, report):
                 expect(page.locator("#addDialog")).to_be_visible()
                 expect(page.locator("#links")).to_have_value("\n".join(LINKS))
                 assert clipboard.get("links") == list(LINKS), clipboard
-                expect(page.locator("#authorized")).to_be_checked()
+                expect(page.locator("#authorized")).to_have_count(0)
                 assert not engine.state()["jobs"] and request_paths.count("/api/add") == 0
                 page.screenshot(path=str(screenshots / "01-auto-clipboard.png"))
-                record("Opening Add auto-imports and deduplicates two valid native clipboard links, excludes unrelated text, and never auto-submits; document authorization is checked by default")
+                record("Opening Add auto-imports and deduplicates two valid native clipboard links, excludes unrelated text, and never auto-submits; the document permission checkbox is absent")
 
                 page.locator("#jobCategory").fill("Initial queue category")
                 page.locator("#jobFolder").fill(str(folder_a))
@@ -340,7 +340,7 @@ def run_test(args, scratch, screenshots, report):
                 set_native_clipboard(NO_LINKS)
                 expect_api(page, engine, "/api/clipboard-links", page.locator("#add").click)
                 expect(page.locator("#jobFolder")).to_have_value(str(folder_a.resolve()))
-                expect(page.locator("#authorized")).to_be_checked()
+                expect(page.locator("#authorized")).to_have_count(0)
                 expect(page.locator("#links")).to_have_value("")
                 page.screenshot(path=str(screenshots / "02-last-folder-reopen.png"))
                 close_add(page)
@@ -366,9 +366,9 @@ def run_test(args, scratch, screenshots, report):
                 expect(page.locator("#rows tr")).to_have_count(2)
                 expect_api(page, engine, "/api/clipboard-links", page.locator("#add").click)
                 expect(page.locator("#jobFolder")).to_have_value(str(folder_a.resolve()))
-                expect(page.locator("#authorized")).to_be_checked()
+                expect(page.locator("#authorized")).to_have_count(0)
                 close_add(page)
-                record("After an actual engine shutdown/restart and fresh browser context, the last save folder and checked default persist")
+                record("After an actual engine shutdown/restart and fresh browser context, the last save folder persists and the permission checkbox stays absent")
 
                 first = page.locator(f'#rows tr[data-id="{first_id}"]')
                 second = page.locator(f'#rows tr[data-id="{second_id}"]')
@@ -499,7 +499,7 @@ def run_test(args, scratch, screenshots, report):
                 expect(page.locator("#rows tr")).to_have_count(3)
                 expect_api(page, engine, "/api/clipboard-links", page.locator("#add").click)
                 expect(page.locator("#jobFolder")).to_have_value(str(folder_b.resolve()))
-                expect(page.locator("#authorized")).to_be_checked()
+                expect(page.locator("#authorized")).to_have_count(0)
                 close_add(page)
                 assert Path(engine.state()["settings"]["folder"]).resolve() == folder_b.resolve()
                 assert engine.job(first_id)["source"] == NEW_LINK

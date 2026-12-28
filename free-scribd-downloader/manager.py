@@ -70,6 +70,9 @@ def fixture_pdf():
     for i,obj in enumerate(objects,1):offsets.append(len(body));body.extend(f'{i} 0 obj\n'.encode()+obj+b'\nendobj\n')
     x=len(body);body.extend(b'xref\n0 6\n0000000000 65535 f \n');body.extend(''.join(f'{offset:010d} 00000 n \n' for offset in offsets[1:]).encode());body.extend(f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n'.encode());return bytes(body)
 
+class ManagerClosed(ValueError):
+    pass
+
 class TransferManager:
     def __init__(self,home,acquirer=acquire,default_folder=None):
         self.home=Path(home);self.home.mkdir(parents=True,exist_ok=True);self.uploads=self.home/'imports';self.uploads.mkdir(exist_ok=True)
@@ -91,6 +94,10 @@ class TransferManager:
         for j in self.jobs:
             if j['status'] in ACTIVE: j.update(status='Paused',speed=0,message='Interrupted by shutdown; resume to restart transfer.')
         self.save();self.scheduler=threading.Thread(target=self.loop,daemon=True);self.scheduler.start()
+    def require_open(self):
+        # Called under the mutation lock, including by requests already
+        # admitted before the server began shutting down.
+        if self.closed:raise ManagerClosed('Desktop engine is shutting down.')
     def save(self):
         temp=self.file.with_suffix('.tmp');temp.write_text(json.dumps({'settings':self.settings,'jobs':self.jobs},ensure_ascii=False,indent=2),encoding='utf-8');os.replace(temp,self.file)
     def log(self,j,message):
@@ -126,6 +133,7 @@ class TransferManager:
         specs={url:request_for(url) for url in sources} if official else {}
         staged=[];duplicates=0
         with self.lock:
+            self.require_open()
             dest=existing_folder(folder or self.settings['folder'])
             for url in sources:
                 if not local and ((any(j['sourceType']=='image_auto' and j['source']==url and j.get('ocrLanguage')==image_ocr and set(j['formats'])==set(formats) and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs) if image_ocr else self.duplicate_document(url,source_type,formats,specs.get(url)))
@@ -161,6 +169,7 @@ class TransferManager:
         ticket=uuid.uuid4().hex
         records=result['results']
         with self.lock:
+            self.require_open()
             now=time.monotonic()
             self.podcast_searches={k:v for k,v in self.podcast_searches.items() if v[0]>now}
             while len(self.podcast_searches)>=5:self.podcast_searches.pop(next(iter(self.podcast_searches)))
@@ -171,6 +180,7 @@ class TransferManager:
     def preview_search_podcast(self,ticket,index):
         if not isinstance(ticket,str) or type(index) is not int:raise ValueError('Invalid podcast search selection.')
         with self.lock:
+            self.require_open()
             cached=self.podcast_searches.get(ticket)
             if not cached or cached[0]<=time.monotonic():raise ValueError('Podcast search expired. Search again.')
             if not 0<=index<len(cached[1]):raise ValueError('Invalid podcast search selection.')
@@ -190,6 +200,7 @@ class TransferManager:
         known_bytes=sum(ep['length'] for ep in episodes if ep['length']>0)
         unknown_sizes=sum(ep['length']<=0 for ep in episodes)
         with self.lock:
+            self.require_open()
             now=time.monotonic()
             self.podcast_previews={k:v for k,v in self.podcast_previews.items() if v[0]>now}
             while len(self.podcast_previews)>=3:self.podcast_previews.pop(next(iter(self.podcast_previews)))
@@ -207,6 +218,7 @@ class TransferManager:
                 (not isinstance(indices,list) or not 1<=len(indices)<=MAX_PODCAST_SELECTION or any(type(i) is not int for i in indices))):
             raise ValueError('Select 1–100 podcast episodes.')
         with self.lock:
+            self.require_open()
             dest=existing_folder(folder or self.settings['folder'])
             cached=self.podcast_previews.get(ticket)
             if not cached or cached[0]<=time.monotonic():raise ValueError('RSS preview expired. Refresh it before adding episodes.')
@@ -272,6 +284,7 @@ class TransferManager:
         formats=list(dict.fromkeys(formats))
         if not isinstance(title,str) or not title.strip() or len(title)>110:raise ValueError('Enter a valid non-empty file title.')
         with self.lock:
+            self.require_open()
             dest=existing_folder(folder or self.settings['folder'])
             if any(j['sourceType']=='imageurls' and j.get('imageUrls')==pages and j.get('ocrLanguage')==ocr and set(j['formats'])==set(formats) and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):
                 return {'ids':[],'duplicates':1}
@@ -289,6 +302,7 @@ class TransferManager:
         if not isinstance(values,dict) or not isinstance(values.get('id'),str) or set(values)-{'id','title','category','source','folder','formats','authorized'}:
             raise ValueError('Invalid transfer edit.')
         with self.lock:
+            self.require_open()
             index=next((i for i,j in enumerate(self.jobs) if j['id']==values['id']),None)
             if index is None:raise ValueError('Transfer not found.')
             original=self.jobs[index]
@@ -346,6 +360,7 @@ class TransferManager:
             return {'ok':True,'job':copy.deepcopy(job)}
     def update_settings(self,values):
         with self.lock:
+            self.require_open()
             option=copy.deepcopy(self.settings)
             for k in ('workers','rate','retries'):
                 if k in values:
@@ -368,6 +383,7 @@ class TransferManager:
             return copy.deepcopy(self.settings)
     def action(self,action,ids=None,value=None):
         with self.lock:
+            self.require_open()
             if action in ('pauseAll','resumeAll'):
                 self.settings['globalPaused']=action=='pauseAll'; targets=[j for j in self.jobs if j['status'] in ACTIVE|{'Queued','Paused'}];action='pause' if action=='pauseAll' else 'resume'
             else:
@@ -417,6 +433,7 @@ class TransferManager:
     def loop(self):
         while not self.closed:
             with self.lock:
+                if self.closed:break
                 if not self.settings['globalPaused']:
                     ready=sorted((j for j in self.jobs if j['status']=='Queued' and j['retryAt']<=time.time()),key=lambda j:(-j['priority'],j['added']))
                     for j in ready[:max(0,self.settings['workers']-len(self.running))]:
@@ -504,17 +521,26 @@ class TransferManager:
             return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.15','officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
+            self.require_open()
             j=next((j for j in self.jobs if j['id']==id),None)
             if not j:raise ValueError('Transfer not found.')
             path=Path(j['folder'] if index is None else j['outputs'][int(index)]['path'])
             if not path.exists():raise ValueError('The file or folder no longer exists.')
         if os.name=='nt':os.startfile(str(path))
         else:subprocess.Popen(['open' if sys.platform=='darwin' else 'xdg-open',str(path)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    def close(self):
+    def begin_close(self):
         with self.lock:
+            if self.closed:return
             self.closed=True
-            for id,(stop,_) in self.running.items():self.running[id]=(stop,'Paused');stop.set()
+            for id,(stop,_) in self.running.items():
+                self.running[id]=(stop,'Paused');stop.set()
+            # Persist paused state before potentially slow network/worker
+            # cancellation; a subsequent restart must never see active work.
+            for job in self.jobs:
+                if job['status'] in ACTIVE:job.update(status='Paused',speed=0,message='Interrupted by shutdown; resume to restart transfer.')
             self.save()
+    def close(self):
+        self.begin_close()
         self.scheduler.join(1)
         deadline=time.monotonic()+18
         while self.running and time.monotonic()<deadline:time.sleep(.1)

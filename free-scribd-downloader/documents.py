@@ -1,6 +1,6 @@
 """Authorization-respecting document acquisition and conversion."""
 from __future__ import annotations
-import http.client, socket, ssl, ipaddress, re, time, zipfile, io, shutil, subprocess, os, tempfile
+import http.client, socket, ssl, ipaddress, re, time, zipfile, io, shutil, subprocess, os, tempfile, signal
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urljoin, unquote, quote
@@ -284,6 +284,25 @@ def extract_text(data,kind,check):
 def office_binary():
     paths=[shutil.which('soffice'),shutil.which('libreoffice'),str(Path(os.environ.get('ProgramFiles','C:/Program Files'))/'LibreOffice/program/soffice.exe'),'/Applications/LibreOffice.app/Contents/MacOS/soffice'];return next((p for p in paths if p and Path(p).is_file()),None)
 
+def stop_owned_office_process(proc):
+    """Stop only the converter launched for a private temporary profile."""
+    if proc.poll() is None:
+        try:
+            if os.name=='nt':
+                # The unique profile prevents reuse of an existing Office
+                # session. Taskkill is restricted to our still-live launcher.
+                subprocess.run(['taskkill','/PID',str(proc.pid),'/T','/F'],
+                               stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                               timeout=2,check=False,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            else:
+                os.killpg(proc.pid,signal.SIGKILL)
+        except (OSError,subprocess.SubprocessError):pass
+        if proc.poll() is None:
+            try:proc.kill()
+            except OSError:pass
+    try:proc.wait(timeout=1)
+    except (OSError,subprocess.SubprocessError):pass
+
 def make_pdf(data,kind,check):
     binary=office_binary()
     if not binary:raise Unavailable('Install LibreOffice for DOCX, PPTX or TXT → PDF conversion.')
@@ -296,7 +315,7 @@ def make_pdf(data,kind,check):
                         if rel.attrib.get('TargetMode')=='External' and not rel.attrib.get('Type','').endswith('/hyperlink'):raise Unavailable('External Office resources are not supported.')
     with tempfile.TemporaryDirectory(prefix='fsd-convert-') as folder:
         d=Path(folder);src=d/f'input.{kind}';src.write_bytes(data)
-        p=subprocess.Popen([binary,'-env:UserInstallation='+ (d/'profile').as_uri(),'--headless','--convert-to','pdf','--outdir',str(d),str(src)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        p=subprocess.Popen([binary,'-env:UserInstallation='+ (d/'profile').as_uri(),'--headless','--convert-to','pdf','--outdir',str(d),str(src)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),start_new_session=os.name!='nt')
         start=time.monotonic()
         try:
             while p.poll() is None:
@@ -307,7 +326,7 @@ def make_pdf(data,kind,check):
             if p.returncode or not out.exists() or out.stat().st_size>MAX_SIZE:raise Unavailable('LibreOffice conversion failed.')
             pdf=out.read_bytes();identify(pdf);return pdf
         finally:
-            if p.poll() is None:p.kill();p.wait()
+            stop_owned_office_process(p)
 
 def convert(data,kind,target,check):
     check()

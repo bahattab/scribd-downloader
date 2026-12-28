@@ -70,7 +70,7 @@ def run(args, scratch, screens, report):
             set_native_clipboard(f'Clipboard QA\n{DOC}\n{SLIDE}\n{DOC}\n{DIRECT}\nhttps://example.org/account')
             expect(page.locator('#addDialog')).to_be_visible()
             expect(page.locator('#links')).to_have_value('\n'.join((DOC,SLIDE,DIRECT)))
-            expect(page.locator('#authorized')).to_be_checked()
+            expect(page.locator('#authorized')).to_have_count(0)
             assert 'clipboard-links' not in calls and 'add' not in calls
             assert not engine.state()['jobs']
             page.screenshot(path=str(screens/'01-auto-document-dialog.png'))

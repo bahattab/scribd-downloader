@@ -1,19 +1,21 @@
 """Local application server and desktop-window launcher."""
-import argparse, base64, json, secrets, threading, sys, os, subprocess, webbrowser, signal, mimetypes, time
+import argparse, base64, json, secrets, threading, sys, os, subprocess, webbrowser, signal, mimetypes, time, select
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,unquote,parse_qs,quote
-from manager import TransferManager,fixture_pdf,MAX_SIZE
+from manager import ManagerClosed, TransferManager,fixture_pdf,MAX_SIZE
 from documents import safe_name
 from image_import import images_to_pdf, MAX_IMAGE_COUNT, MAX_IMAGE_INPUT_BYTES
 from browser_handoff import BrowserHandoffs, extension_origin
+from catalogue_browser import stop_owned_catalogue_browsers
 from clipboard_links import windows_clipboard_links, watch_clipboard
-from desktop_runtime import (RUNTIME_FILE, RuntimeLog, desktop_evidence, notify,
+from desktop_runtime import (RUNTIME_FILE, RuntimeLog, DesktopLeases, desktop_evidence, notify,
                              prepare_stdio, prove, verified_endpoint, write_endpoint, raise_clipboard_window)
 ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.15'
 
 def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
     token=secrets.token_urlsafe(32)
+    leases=DesktopLeases() if desktop_window else None
     handoffs=BrowserHandoffs(manager._store_search_result)
     extension_folder=(Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else ROOT)/'browser-extension'
     class Handler(BaseHTTPRequestHandler):
@@ -31,7 +33,7 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
         def do_GET(self):
             if not self.allowed():return self.respond(403,{'error':'Request rejected.'})
             p=urlsplit(self.path).path
-            if p=='/api/session':return self.respond(200,{'token':token})
+            if p=='/api/session':return self.respond(200,{'token':token, **({'desktopLease':True} if leases else {})})
             if p=='/api/state':return self.respond(200,manager.snapshot())
             if p=='/api/health':return self.respond(200,{'status':'ok','version':VERSION})
             if p=='/api/runtime-proof':
@@ -61,7 +63,34 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
             h.update({'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type'})
             if self.headers.get('Access-Control-Request-Private-Network')=='true':h['Access-Control-Allow-Private-Network']='true'
             return self.respond(204,b'',headers=h)
+        def desktop_stream(self):
+            if leases is None:return self.respond(404,{'error':'Desktop lifecycle is not enabled.'})
+            if not leases.acquire():return self.respond(409,{'error':'Desktop connection limit reached or shutting down.'})
+            try:
+                # A close-delimited HTTP response remains open while this UI
+                # exists. Browser connection teardown, not timer scheduling,
+                # ties the desktop engine's lifetime to the real page.
+                self.connection.settimeout(2)
+                self.send_response(200)
+                self.send_header('Content-Type','text/plain; charset=utf-8')
+                self.send_header('Cache-Control','no-store')
+                self.send_header('X-Content-Type-Options','nosniff')
+                self.send_header('Connection','close')
+                self.end_headers()
+                while not leases.stopped.is_set():
+                    self.wfile.write(b'.\n');self.wfile.flush()
+                    # A readable socket here means peer EOF, abort or
+                    # unexpected input; there is no second request on this
+                    # close-delimited response. Also detect crashed clients
+                    # via the next write if a socket reports no readable EOF.
+                    if select.select([self.connection],[],[],1)[0]:break
+            except (OSError,ValueError):
+                pass
+            finally:
+                self.close_connection=True
+                leases.release()
         def do_POST(self):
+            if getattr(manager,'closed',False) or (leases and leases.stopped.is_set()):return self.respond(503,{'error':'Desktop engine is shutting down.'})
             if urlsplit(self.path).path=='/api/browser-handoff':
                 h=self.extension_headers()
                 if h is None:return self.respond(403,{'error':'Request rejected.'})
@@ -91,7 +120,10 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
                 else:
                     if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('JSON required.')
                     v=json.loads(self.body(1200000 if p=='/api/image-urls' else 800000 if p=='/api/action' else 250000));
-                    if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False),image_ocr=v.get('imageOcr'))
+                    if p=='/api/desktop-lease':
+                        if v!={}:raise ValueError('Invalid desktop lease request.')
+                        return self.desktop_stream()
+                    elif p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False),image_ocr=v.get('imageOcr'))
                     elif p=='/api/image-urls':result=manager.add_image_urls(v.get('urls'),v.get('title'),v.get('folder',''),v.get('authorized'),v.get('paused',False),v.get('expectedPages'),v.get('ocr'),v.get('formats'))
                     elif p=='/api/edit-job':result=manager.edit_job(v)
                     elif p=='/api/clipboard-links':
@@ -126,8 +158,9 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
                     elif p=='/api/shutdown':threading.Thread(target=self.server.shutdown,daemon=True).start();result={'ok':True}
                     else:return self.respond(404,{'error':'Not found.'})
                 return self.respond(200,result)
+            except ManagerClosed as e:return self.respond(503,{'error':str(e)})
             except Exception as e:return self.respond(400,{'error':str(e)[:400] or type(e).__name__})
-    server=ThreadingHTTPServer(('127.0.0.1',port),Handler);server.daemon_threads=True;return server
+    server=ThreadingHTTPServer(('127.0.0.1',port),Handler);server.daemon_threads=True;server.desktop_leases=leases;return server
 
 def launch(url):
     if os.name=='nt':
@@ -135,7 +168,7 @@ def launch(url):
             if not base or not Path(base).is_absolute():continue
             edge=Path(base)/'Microsoft/Edge/Application/msedge.exe'
             if edge.is_file():
-                try:subprocess.Popen([str(edge),'--app='+url]);return True
+                try:subprocess.Popen([str(edge),'--app='+url],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));return True
                 except OSError:continue
     try:return bool(webbrowser.open(url))
     except (OSError,webbrowser.Error):return False
@@ -209,8 +242,8 @@ def main():
             import fcntl;fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except OSError:
         lock.close()
-        # A duplicate noninteractive engine always fails, but a second desktop
-        # click safely reopens the active engine even after closing its window.
+        # A duplicate noninteractive engine always fails. A second desktop
+        # click may reopen a still-running engine (e.g. during reload grace).
         if not args.no_browser:
             for _ in range(3):
                 existing=verified_endpoint(base)
@@ -220,7 +253,7 @@ def main():
                 time.sleep(.25)
         notify('Free Scribd Downloader is already running for this queue. Open the existing window or use Exit before launching again.',windowless and not args.no_browser)
         return 2
-    manager=server=timer=runtime_log=None
+    manager=server=timer=runtime_log=lease_worker=None
     failed_launch=threading.Event()
     result=0
     try:
@@ -233,6 +266,7 @@ def main():
         print('Free Scribd Downloader '+VERSION+' • '+url,flush=True)
         runtime_log.event('engine-ready')
         if not args.no_browser:
+            lease_worker=threading.Thread(target=server.desktop_leases.watch,args=(server.shutdown,runtime_log),daemon=True);lease_worker.start()
             def open_ui():
                 try:
                     opened=launch(url)
@@ -255,7 +289,12 @@ def main():
     finally:
         if timer:timer.cancel()
         try:
-            if server:server.server_close()
+            if manager:manager.begin_close()
+            if server:
+                if server.desktop_leases:server.desktop_leases.stop()
+                server.server_close()
+            if lease_worker:lease_worker.join(2)
+            if server:stop_owned_catalogue_browsers()
             if manager:manager.close()
         finally:
             try:(base/RUNTIME_FILE).unlink(missing_ok=True)
