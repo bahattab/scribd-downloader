@@ -1,4 +1,4 @@
-name: Desktop regression 0616 QA only (no release)
+name: Offline Windows runtime and desktop regression 0616 QA only
 on:
   push:
     branches: [qa/desktop-close-0616]
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: free-scribd-downloader
@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Prepare pinned OCR runtime and build dependencies
         run: |
           python -m pip install -r build/requirements.txt playwright "mutagen>=1.47,<2"
@@ -32,23 +35,69 @@ jobs:
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_ocr.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from ocr_pipeline import ocr_available; assert ocr_available('eng+ara')"
-      - name: Source and browser regressions
+      - name: Actual anonymous ordinary engine probe (not release approval)
         run: |
           New-Item -ItemType Directory -Force qa | Out-Null
+          python tests/platform_direct_qa.py --report qa/platform-direct-qa.json
+      - name: Prepare official hash-pinned offline LibreOffice
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_office.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Source and browser regressions
+        run: |
           python -m unittest discover -s tests -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/test_desktop_close.py --browser --report qa/desktop-close-browser.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/add_without_checkbox_smoke.py --report qa/add-without-checkbox.json
-      - name: Build private test installer (do not publish)
+      - name: Build private offline test installer (do not publish)
         run: python build_release.py
-      - name: Native Windows app window close and engine shutdown
-        run: python tests/test_desktop_close.py --exe dist/FreeScribdDownloader/FreeScribdDownloader.exe --report qa/desktop-close-native.json
+      - name: Inspect native Windows artifacts with REA
+        run: |
+          & npx --yes rea-agents@6.7.0 inspect-artifact dist/FreeScribdDownloader/FreeScribdDownloader.exe --format json | Out-File -Encoding utf8 qa/rea-app.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
+          & npx --yes rea-agents@6.7.0 inspect-artifact $installer --format json | Out-File -Encoding utf8 qa/rea-installer.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify installer refuses unrelated Office folder
+        run: |
+          $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
+          $collision = Join-Path $env:RUNNER_TEMP ("FSD-Collision-" + [Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force (Join-Path $collision "office") | Out-Null
+          $sentinel = Join-Path $collision "office\unrelated.txt"
+          "Do not delete" | Set-Content -Encoding ascii $sentinel
+          $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$collision`"" -PassThru -Wait
+          if ($install.ExitCode -eq 0 -or -not (Test-Path $sentinel) -or (Test-Path (Join-Path $collision "FreeScribdDownloader.exe"))) { throw "Unrelated Office folder was not protected" }
+          '{"ok":true,"unknownOfficeFolderPreserved":true}' | Set-Content -Encoding ascii qa/installer-collision-qa.json
+          Remove-Item -LiteralPath $collision -Recurse -Force
+      - name: Install private build, verify offline conversion and native GUI, uninstall
+        run: |
+          $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
+          $dir = Join-Path $env:RUNNER_TEMP ("FSD-Offline-QA-" + [Guid]::NewGuid().ToString("N"))
+          $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Installer failed: $($install.ExitCode)" }
+          $exe = Join-Path $dir "FreeScribdDownloader.exe"
+          if (-not (Test-Path $exe)) { throw "Installed EXE missing" }
+          $testOK = $false
+          try {
+            python tests/offline_windows_smoke.py --exe "$exe" --report qa/installed-offline-test.json --block-network
+            if ($LASTEXITCODE -ne 0) { throw "Installed offline runtime smoke failed" }
+            python tests/test_desktop_close.py --exe "$exe" --report qa/desktop-close-native.json
+            if ($LASTEXITCODE -ne 0) { throw "Installed native close smoke failed" }
+            $testOK = $true
+          } finally {
+            $uninstaller = Get-ChildItem $dir/unins*.exe | Select-Object -First 1
+            if (-not $uninstaller) { throw "Uninstaller missing" }
+            $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru -Wait
+            if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe)) { throw "Uninstall failed" }
+          }
+          if (-not $testOK) { throw "Installed acceptance failed" }
+          '{"ok":true,"installed":true,"offline":true,"nativeClose":true,"uninstalled":true}' | Set-Content -Encoding ascii qa/installed-full-qa.json
       - name: Preserve QA reports only (not executables)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-close-0616-qa-reports
+          name: offline-0616-qa-reports
           path: |
             free-scribd-downloader/qa/*.json
             free-scribd-downloader/release/*self-test.json

@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import runpy
 import shutil
 import subprocess
 import sys
@@ -63,6 +64,9 @@ def build_app(work: Path) -> Path:
             "--specpath", str(work),
             "--distpath", str(DIST),
             "--add-data", f"{ROOT / 'web'}{os.pathsep}web",
+            "--add-data", f"{ROOT / 'tests/fixtures/offline-sample.pptx'}{os.pathsep}offline-fixtures",
+            "--add-data", f"{ROOT / 'tests/fixtures/ocr-page-001.png'}{os.pathsep}offline-fixtures",
+            "--add-data", f"{ROOT / 'tests/fixtures/ocr-page-002.png'}{os.pathsep}offline-fixtures",
             "--collect-all", "pypdf",
             "--collect-all", "docx",
             "--copy-metadata", "pypdf",
@@ -118,6 +122,21 @@ def include_ocr_runtime(appdir: Path) -> None:
     )
     if not {"eng", "ara"} <= set(output.stdout.splitlines()):
         raise RuntimeError("The packaged OCR runtime does not provide both required languages.")
+
+
+def include_office_runtime(appdir: Path) -> None:
+    if not WINDOWS:
+        return
+    source=ROOT/'build'/'office-runtime'
+    if not (source/'OFFICE-FILES.json').is_file():
+        raise RuntimeError('Run build/prepare_office.ps1 before packaging Windows.')
+    verify=runpy.run_path(str(ROOT/'build'/'office_manifest.py'))['verify_manifest']
+    verify(source)
+    destination=appdir/'office'
+    shutil.copytree(source,destination,dirs_exist_ok=True)
+    # Verify copied bytes too. Build must fail rather than ship an incomplete
+    # offline runtime or silently fall back to a machine Office installation.
+    verify(destination)
 
 
 def verify_app(executable: Path, report: Path) -> None:
@@ -195,7 +214,12 @@ def build() -> None:
         executable = build_app(work)
         report = stage / f"{PRODUCT}-{target}-self-test.json"
         include_ocr_runtime(executable.parent)
+        include_office_runtime(executable.parent)
         verify_app(executable, report)
+        offline_report = None
+        if WINDOWS:
+            offline_report=stage/f"{PRODUCT}-{target}-offline-self-test.json"
+            command([sys.executable,str(ROOT/'tests'/'offline_windows_smoke.py'),'--exe',str(executable),'--report',str(offline_report)],240)
         include_documentation(executable.parent)
 
         archive = Path(
@@ -229,7 +253,7 @@ def build() -> None:
             checksum = artifact.with_name(artifact.name + ".sha256")
             checksum.write_text(f"{sha256(artifact)}  {artifact.name}\n", encoding="ascii")
             checksum_files.append(checksum)
-        for artifact in [*artifacts, *checksum_files, report]:
+        for artifact in [*artifacts, *checksum_files, report]+([offline_report] if offline_report else []):
             destination = RELEASE / artifact.name
             os.replace(artifact, destination)
             print(f"Created {destination.relative_to(ROOT)} ({destination.stat().st_size:,} bytes)")

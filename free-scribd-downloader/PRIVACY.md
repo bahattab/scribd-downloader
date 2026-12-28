@@ -27,3 +27,5 @@ The optional extension adds clipboardWrite only to transfer public references or
 
 ## Automatic numbered image index and OCR (0.6.15)
 The opt-in mode connects to the supplied anonymous public document/index URL and only fetches explicitly offered, numbered external PNG/JPEG downloads after validating the declared total. The source, ordered public URLs, count, and page-byte fingerprint are stored in local queue history. No reader tokens, cookies, viewer internals or challenge bypass are used. Tesseract runs offline in the local application; temporary page images, PDFs and OCR text are deleted after processing. Text and final files are stored at the chosen destination. The application does not transmit recognized text to another service.
+
+The proposed Windows offline package includes LibreOffice for local PDF conversion. A fresh temporary LibreOffice profile is used per conversion; the source document is processed locally, with non-hyperlink external Office resource relationships and macro project data rejected. The bundle does not download a conversion runtime at application launch.

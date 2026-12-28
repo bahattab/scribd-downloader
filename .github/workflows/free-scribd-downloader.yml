@@ -12,7 +12,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: free-scribd-downloader
@@ -37,6 +37,11 @@ jobs:
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_ocr.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from ocr_pipeline import ocr_available; assert ocr_available('eng+ara')"
+      - name: Prepare pinned offline Windows Office runtime (required)
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_office.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from documents import office_binary; assert office_binary() and 'office-runtime' in office_binary()"
       - name: Source tests
         run: |
           python -m unittest discover -s tests -v
@@ -46,6 +51,8 @@ jobs:
           node --test browser-extension/tests/*.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python app.py --self-test qa/source-self-test.json
+      - name: Verify platform download availability (mandatory release gate)
+        run: python tests/platform_direct_qa.py --report qa/platform-direct-qa.json
       - name: Real HTTPS download and Scribd availability probe
         id: live
         continue-on-error: true
@@ -132,7 +139,7 @@ jobs:
       - name: Verify installer, installation, installed GUI and uninstall
         run: |
           $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
-          $dir = Join-Path $env:RUNNER_TEMP "FSD-Installed"
+          $dir = Join-Path $env:RUNNER_TEMP ("FSD-Installed-" + [Guid]::NewGuid().ToString("N"))
           $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -PassThru -Wait
           if ($install.ExitCode -ne 0) { throw "Installer failed: $($install.ExitCode)" }
           $exe = Join-Path $dir "FreeScribdDownloader.exe"
@@ -143,6 +150,8 @@ jobs:
           if (-not (Get-Content $report -Raw | ConvertFrom-Json).ok) { throw "Installed self-test report failed" }
           $desktop = (Get-Content $report -Raw | ConvertFrom-Json).desktop_engine
           if ($desktop.windowless -ne $true -or $desktop.pe_subsystem -ne 2 -or $desktop.console_attached -ne $false) { throw "Installed engine is not verified windowless" }
+          python tests/offline_windows_smoke.py --exe "$exe" --report qa/installed-offline-test.json --block-network
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/test_windowless.py --exe "$exe" --report qa/windowless-lifecycle.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_handoff_smoke.py --exe "$exe" --report qa/browser-handoff-smoke.json
@@ -211,6 +220,12 @@ jobs:
           from pathlib import Path
           probe=json.loads(Path("qa/live-smoke.json").read_text())
           assert probe["ok"] is True and probe['single']['ok'] is True and probe['bulk']['ok'] is True
+          # A candidate response alone is not a verified original download.
+          direct=json.loads(Path("qa/platform-direct-qa.json").read_text())
+          assert direct["releaseGatePassed"] is True, "Release held: direct anonymous complete originals from both platforms not verified"
+          assert {r["platform"] for r in direct["results"] if r.get("completeOriginalVerified") is True} == {"Scribd","SlideShare"}, "Both independent original identities must be verified"
+          offline=json.loads(Path("qa/installed-offline-test.json").read_text())
+          assert offline["ok"] is True and offline["outboundBlocked"] is True and offline["temporaryRulesRemoved"] is True
           assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
           desktop=json.loads(Path("qa/installed-self-test.json").read_text())["desktop_engine"]
           assert desktop["windowless"] is True and desktop["pe_subsystem"]==2 and desktop["console_attached"] is False

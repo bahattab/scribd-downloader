@@ -28,6 +28,7 @@ SetupLogging=no
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=Free Scribd Downloader setup
 
+; Entire adjacent OCR and Office runtime trees are included; no downloader at install/run time.
 [Files]
 Source: "..\dist\FreeScribdDownloader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -40,3 +41,25 @@ Name: "{autodesktop}\Free Scribd Downloader"; Filename: "{app}\FreeScribdDownloa
 
 [Run]
 Filename: "{app}\FreeScribdDownloader.exe"; Description: "Launch Free Scribd Downloader"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  OfficeDir: String;
+  PinContents: AnsiString;
+begin
+  Result := '';
+  OfficeDir := ExpandConstant('{app}\office');
+  if DirExists(OfficeDir) then
+  begin
+    { Do not delete or merge an unknown/different conversion runtime.
+      The same pinned runtime can be repaired in-place; otherwise the
+      installed app's own uninstaller must remove its files first. }
+    if not FileExists(ExpandConstant('{app}\FreeScribdDownloader.exe')) or
+       not FileExists(OfficeDir + '\OFFICE-PROVENANCE.txt') or
+       not FileExists(OfficeDir + '\OFFICE-FILES.json') or
+       not LoadStringFromFile(OfficeDir + '\OFFICE-PIN.json', PinContents) or
+       (Pos('ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db', String(PinContents)) = 0) then
+      Result := 'The selected folder already contains an unknown or different Office runtime. Choose another folder, or uninstall the existing Free Scribd Downloader installation first. No Office folder has been deleted.';
+  end;
+end;

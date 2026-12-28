@@ -223,8 +223,11 @@ def self_test(report):
 
 def main():
     windowless=prepare_stdio()
-    ap=argparse.ArgumentParser();ap.add_argument('--data-dir',type=Path);ap.add_argument('--port',type=int,default=0);ap.add_argument('--no-browser',action='store_true');ap.add_argument('--self-test',type=Path,metavar='REPORT');args=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--data-dir',type=Path);ap.add_argument('--port',type=int,default=0);ap.add_argument('--no-browser',action='store_true');ap.add_argument('--self-test',type=Path,metavar='REPORT');ap.add_argument('--offline-self-test',type=Path,metavar='REPORT');args=ap.parse_args()
     if args.self_test:return self_test(args.self_test)
+    if args.offline_self_test:
+        from offline_self_test import run
+        return run(args.offline_self_test)
     base=args.data_dir or (Path(os.environ.get('LOCALAPPDATA',Path.home()/'.local/share'))/'FreeScribdDownloader-0.6')
     try:
         base.mkdir(parents=True,exist_ok=True)

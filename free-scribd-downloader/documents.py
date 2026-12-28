@@ -1,6 +1,6 @@
 """Authorization-respecting document acquisition and conversion."""
 from __future__ import annotations
-import http.client, socket, ssl, ipaddress, re, time, zipfile, io, shutil, subprocess, os, tempfile, signal
+import http.client, socket, ssl, ipaddress, re, time, zipfile, io, shutil, subprocess, os, tempfile, signal, sys
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urljoin, unquote, quote
@@ -282,7 +282,40 @@ def extract_text(data,kind,check):
     return result
 
 def office_binary():
-    paths=[shutil.which('soffice'),shutil.which('libreoffice'),str(Path(os.environ.get('ProgramFiles','C:/Program Files'))/'LibreOffice/program/soffice.exe'),'/Applications/LibreOffice.app/Contents/MacOS/soffice'];return next((p for p in paths if p and Path(p).is_file()),None)
+    """Prefer the packaged private runtime; frozen Windows never searches PATH."""
+    if sys.platform=='win32':
+        frozen=bool(getattr(sys,'frozen',False))
+        base=(Path(sys.executable).resolve().parent/'office' if frozen
+              else Path(__file__).resolve().parent/'build'/'office-runtime')
+        candidates=[base/'program'/'soffice.com', base/'program'/'soffice.exe']
+        if frozen:
+            # A damaged package must report missing bundled runtime rather
+            # than silently execute software from an ambient user PATH.
+            return next((str(p) for p in candidates if p.is_file()),None)
+        for variable in ('ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA'):
+            root=os.environ.get(variable)
+            if root and Path(root).is_absolute():
+                install=Path(root)/'LibreOffice'/'program'
+                candidates.extend((install/'soffice.com',install/'soffice.exe'))
+        candidates.extend(Path(p).resolve() for p in
+                          (shutil.which('soffice.com'),shutil.which('soffice'),shutil.which('libreoffice')) if p)
+        return next((str(p) for p in candidates if p.is_file()),None)
+    paths=[shutil.which('soffice'),shutil.which('libreoffice'),'/Applications/LibreOffice.app/Contents/MacOS/soffice']
+    return next((str(Path(p).resolve()) for p in paths if p and Path(p).is_file()),None)
+
+def office_environment(binary):
+    """Keep Windows conversion app-local; inherit the OS, not developer PATH."""
+    env=os.environ.copy()
+    for key in ('UNO_PATH','URE_BOOTSTRAP','UNO_TYPES','UNO_SERVICES','PYTHONHOME','PYTHONPATH'):
+        env.pop(key,None)
+    if sys.platform=='win32' and getattr(sys,'frozen',False):
+        system=Path(env.get('SystemRoot','C:/Windows'))
+        env['PATH']=os.pathsep.join((str(Path(binary).parent),str(system/'System32'),str(system)))
+    if getattr(sys,'frozen',False) and sys.platform!='win32':
+        original=env.get('LD_LIBRARY_PATH_ORIG')
+        if original is None:env.pop('LD_LIBRARY_PATH',None)
+        else:env['LD_LIBRARY_PATH']=original
+    return env
 
 def stop_owned_office_process(proc):
     """Stop only the converter launched for a private temporary profile."""
@@ -305,17 +338,30 @@ def stop_owned_office_process(proc):
 
 def make_pdf(data,kind,check):
     binary=office_binary()
-    if not binary:raise Unavailable('Install LibreOffice for DOCX, PPTX or TXT → PDF conversion.')
+    if not binary:
+        if sys.platform=='win32' and getattr(sys,'frozen',False):
+            raise Unavailable('Bundled Office runtime is missing. Reinstall the complete application.')
+        raise Unavailable('Source/developer mode requires LibreOffice for DOCX, PPTX or TXT → PDF conversion.')
     # Never run macros; do not load office files with external resource relationships.
     if kind in ('docx','pptx'):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for n in z.namelist():
+                if 'vbaproject' in n.lower() or 'vbadata' in n.lower():raise Unavailable('Macro-enabled Office resources are not supported.')
                 if n.endswith('.rels'):
                     for rel in ET.fromstring(z.read(n)):
                         if rel.attrib.get('TargetMode')=='External' and not rel.attrib.get('Type','').endswith('/hyperlink'):raise Unavailable('External Office resources are not supported.')
     with tempfile.TemporaryDirectory(prefix='fsd-convert-') as folder:
         d=Path(folder);src=d/f'input.{kind}';src.write_bytes(data)
-        p=subprocess.Popen([binary,'-env:UserInstallation='+ (d/'profile').as_uri(),'--headless','--convert-to','pdf','--outdir',str(d),str(src)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),start_new_session=os.name!='nt')
+        profile=d/'profile';user=profile/'user';user.mkdir(parents=True)
+        # A fresh profile never inherits trusted macro locations or user
+        # settings from another Office installation. Highest macro security.
+        (user/'registrymodifications.xcu').write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<oor:items xmlns:oor="http://openoffice.org/2001/registry">'
+            '<item oor:path="/org.openoffice.Office.Common/Security/Scripting">'
+            '<prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>'
+            '</item></oor:items>',encoding='utf-8')
+        p=subprocess.Popen([binary,'-env:UserInstallation='+profile.as_uri(),'--headless','--nologo','--nodefault','--norestore','--convert-to','pdf','--outdir',str(d),str(src)],cwd=str(Path(binary).parent),env=office_environment(binary),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),start_new_session=os.name!='nt')
         start=time.monotonic()
         try:
             while p.poll() is None:

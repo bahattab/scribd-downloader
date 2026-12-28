@@ -26,3 +26,20 @@ User acceptance gate: do not publish a release or replace the existing Windows i
 - No release, branch, or installer was published. Existing v0.6.15 is unchanged. The actual authorized direct-download acceptance gate remains unmet.
 
 Integrated local result: 152/152 Python tests passed; real Chromium closed engine in 4.616 seconds, confirmed reload and background survival, unrelated page kept, and runtime metadata removed. Add/import UI regression passed. The user subsequently authorized a temporary GitHub QA-only branch; main and release tags must remain unchanged.
+
+## Authorized temporary Windows QA
+- Branch: qa/desktop-close-0616, commit 30329255eae6386ebed578f23c56b8d2c1c6ee6d.
+- Run: https://github.com/bahattab/scribd-downloader/actions/runs/52228999921
+- Windows source suite: 152 collected, 150 passed, 2 intentionally skipped (Linux process-group test and real user's clipboard). Chromium close: 4.672 seconds; add/import: passed.
+- Frozen app self-test and installer build: passed. Test installer measured 42,237,274 bytes; it was never published or uploaded. Its internal version remains 0.6.15.
+- Native Windows GUI smoke: passed, actual app window closed, engine exited, runtime removed; measured 4.469 seconds. This exercised the compiled app, not an installation from the installer. Windows-specific real LibreOffice child tree and physical clipboard were not separately exercised.
+- QA reports: https://github.com/bahattab/scribd-downloader/actions/runs/52228999921/artifacts/18024850067
+- Latest main verified unchanged at 1057b1145087e5844e4b650bd6bafd29655f4ff4. Release gate remains unmet; no v0.6.16 publication.
+
+## 28 December: detailed historic review and offline dependency candidate
+- See DOWNLOAD-REVIEW-0616.md for exact legacy/current pipeline evidence and new real anonymous official Download-button experiments. NASA STS-35 triggered a free-trial offer; 24Slides's free-view template triggered sign-up. Anonymous platform complete-original download gate remains blocked.
+- Windows Setup candidate adds official LibreOffice 26.8.4.1 x64 (official archived MSI SHA-256 ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db), extracted for app-local conversion together with its verified embedded x64 CRT DLLs and licenses. The version was pinned after actual MSI verification; Python, application libraries, OCR engine and OCR data are already bundled. No external Office executable fallback in the frozen Windows app.
+- Local source-mode conversion smoke passed all 8 checks (DOCX/PPTX/TXT -> PDF; actual English/Arabic OCR and DOCX/TXT). Release verification requires installed frozen Windows conversions with app-local paths and outbound-denied test binaries; source-only tests are not proof of installed behavior.
+- The ordinary release workflow in this test candidate now enforces a separate true verified-complete-original report for both Scribd and SlideShare before publication. The new direct probe is observational and does not certify a candidate as complete or pass this gate. The existing QA-only branch is authorized for Windows test builds, not release or main updates.
+
+- Independent packaging review: no recursive deletion of an existing Office directory. Installer must refuse an unknown or differently pinned Office directory; existing managed same-pin files may be repaired. Windows firewall checks cover test executable paths, not a disconnected machine. Before public distribution, verify downstream Microsoft CRT redistribution entitlement and retest external converter DLL isolation (PyInstaller process inheritance).

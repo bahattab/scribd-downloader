@@ -7,14 +7,14 @@
 - ينتج TXT وDOCX من النصّ الناتج عن OCR، وليس من ترتيب استخراج حروف PDF؛ قد يحتاج النصّ إلى مراجعة وتصحيح، ولا يطابق تنسيق المستند الأصليّ بالضرورة.
 - في **Images → Public image links** يمكن تفعيل OCR اختياريًّا على روابط الصور المُصرَّح بها المعروفة. الوضع القديم (PDF مصوَّر) ما زال متاحًا.
 - الحدّ الأقصى 500 صفحة، 200 MB مدخلات، 50 MB PDF، مع حدود حجم ووقت لكلّ صفحة. لا يُحفظ ملفّ إذا فشل تنزيل أو تجهيز أيّ صفحة مطلوبة. العدد الموثَّق يخصّ الفهرس المُعلَن، وليس إثباتًا لمطابقة كامل الأصل.
-- نسخة Windows تحتوي محرّك Tesseract 5.5.0 وبيانات العربيّة والإنجليزيّة المثبّتة؛ OCR لا يرفع الصور أو النصّ إلى الإنترنت. في أنظمة أخرى يلزم تثبيت Tesseract وملفّات اللغة محليًّا. في بناء Windows من المصدر شغّل `build/prepare_ocr.ps1` أولًا.
+- نسخة Windows تحتوي محرّك Tesseract 5.5.0 وبيانات العربيّة والإنجليزيّة المثبّتة؛ OCR لا يرفع الصور أو النصّ إلى الإنترنت. في أنظمة أخرى يلزم تثبيت Tesseract وملفّات اللغة محليًّا. يُعدّ `Build-Windows.cmd` المحرّك في مجلّد البناء قبل إنشاء الحزمة.
 - الاختبار الفعليّ يستخدم صورًا أصليّة عامّة من مستودع المشروع. إمكانيّة الوصول إلى Scribd أو SlideShare ووجود فهرس تنزيل كامل على أيٍّ منهما تُقاس منفصلة، ولا يُدَّعى أنّ كلّ مستند متاح للتنزيل.
 
 
 
 ## تجميع المستندات المتاحة على هيئة صور
 
-من Images اختر Public image links، ثمّ أضِف روابط PNG/JPEG العامّة التي يُتيح الناشر تنزيلها، بترتيب الصفحات. حدِّد عدد الصفحات المتوقَّع إن كنت تعرفه، وافحص الروابط قبل تأكيد الإذن. يجمع البرنامج 1–500 صورة في PDF واحد (200 MB للمدخلات، و50 MB للملفّ النهائيّ). إذا فشل تنزيل أيّ صفحة مُدرَجة، فلا يُحفَظ ملفّ ناقص. لا يستنتج البرنامج عدد صفحات الأصل، ولا يجلب صور المعاينة المُقيَّدة أو صفحات الاشتراك أو يتجاوز الحماية. الناتج PDF مصوَّر بلا OCR؛ استيراد صورك المحليّة ما زال متاحًا.
+من Images اختر Public image links، ثمّ أضِف روابط PNG/JPEG العامّة التي يُتيح الناشر تنزيلها، بترتيب الصفحات. حدِّد عدد الصفحات المتوقَّع إن كنت تعرفه، وافحص الروابط قبل تأكيد الإذن. يجمع البرنامج 1–500 صورة في PDF واحد (200 MB للمدخلات، و50 MB للملفّ النهائيّ). إذا فشل تنزيل أيّ صفحة مُدرَجة، فلا يُحفَظ ملفّ ناقص. لا يستنتج البرنامج عدد صفحات الأصل، ولا يجلب صور المعاينة المُقيَّدة أو صفحات الاشتراك أو يتجاوز الحماية. يمكن اختيار PDF مصوَّر دون OCR أو تفعيل OCR للصور العامّة المُصرَّح بها. استيراد صورك المحليّة ما زال متاحًا.
 
 إضافة المتصفّح Public Link Companion 1.1.0 تنقل مراجع Scribd (بما في ذلك العروض التقديميّة)، SlideShare وEverand، وتبحث في صفحة المستند المفتوحة عن روابط التنزيل الخارجيّة المُعلَنة والمرئيّة فقط (حتى 20 رابطًا للمراجعة في كلّ مرّة). تنقل الروابط المحدَّدة إلى الحافظة لتفتح نافذة المراجعة في البرنامج؛ لا تُنزِّل تلقائيًّا. تتحقّق طبقة التنزيل من HTTPS العامّ ومحتوى الصورة قبل التجميع.
 
@@ -72,12 +72,17 @@
 
 ## تشغيل Windows
 
-1. فكّ ضغط الحزمة في مجلّد مستقلّ.
-2. إذا لم يكن Python 3.10 أو أحدث موجودًا، نزّله من https://www.python.org/downloads/windows/.
-3. شغّل `Setup-Windows.cmd` مرّة واحدة لتثبيت الاعتماديات في بيئة خاصّة.
-4. شغّل `Start-Windows.cmd`. تُفتَح نافذة تطبيق عبر Microsoft Edge إذا كان متاحًا، أو المتصفّح الافتراضيّ. لا حاجة إلى إبقاء نافذة أوامر مفتوحة. يُوقَف المحرّك ويحفظ حالته عند إغلاق آخر نافذة للتطبيق أو اختيار «خروج». قد يستغرق إيقاف عمليات التنزيل والتحويل النشطة وقتًا إضافيًّا محدودًا.
-5. للمعالجة المحلّية دون اتصال، استخدم زر «اختبار التنزيل»، أو «استيراد ملفّات» لاختيار مستندات لديك حقّ تحويلها.
-6. النسخة المُثبّتة: تحقّق من [صفحة الإصدارات](https://github.com/bahattab/scribd-downloader/releases) لتحميل Windows Setup عند اكتمال البناء. لبناء الحزمة من المصدر ثبّت Inno Setup 6 ثم شغّل `Build-Windows.cmd`. ملفّات البناء غير مُوقَّعة توقيع Authenticode.
+### الحزمة المُثبّتة أو المحمولة (بعد اجتياز الاختبارات وإتاحتها)
+- ثبّت ملفّ Setup EXE من [صفحة الإصدارات](https://github.com/bahattab/scribd-downloader/releases)، أو فكّ ZIP المحمول وشغّل `FreeScribdDownloader.exe`.
+- يتضمّن بناء Windows x64 الجديد Python واعتمادياته، وLibreOffice 26.8.4.1 لتحويل DOCX وPPTX وTXT إلى PDF، وTesseract 5.5.0 مع العربيّة والإنجليزيّة لـ OCR. لا يحتاج المستخدم إلى تثبيت تلك المكوّنات أو تنزيلها وقت التشغيل. إذا فُقد المحرّك المُرفق في الحزمة، أعِد تثبيت الحزمة الكاملة.
+- تُفتَح الواجهة عبر Microsoft Edge المثبَّت في ويندوز أو المتصفّح الافتراضيّ؛ المتصفّح نفسه ليس جزءًا من الحزمة. الاستيراد والتحويل محلّيان بلا إنترنت، لكن تنزيل ملفّ من الإنترنت والبحث العامّ يتطلّبان الاتصال به. تنطبق حدود الوصول العامّ المبيّنة أعلاه.
+- لا حاجة إلى إبقاء نافذة أوامر مفتوحة. يتوقّف المحرّك عند إغلاق آخر نافذة أو اختيار «خروج»، ويحفظ قائمة الانتظار. قد يستغرق إيقاف عمليات التحويل النشطة وقتًا إضافيًّا محدودًا. الحزمة غير موقَّعة Authenticode.
+
+### تشغيل المصدر وبناء الحزمة (للمُطوِّرين فقط)
+1. ثبّت Python 3.12 من https://www.python.org/downloads/windows/، وInno Setup 6، و7-Zip، وGit.
+2. فكّ المصدر وشغّل `Setup-Windows.cmd` لتثبيت اعتماديات التطوير. شغّل `Build-Windows.cmd` لإعداد المحرّكات المُثبّتة في مجلّد البناء (عبر الإنترنت) وبناء الحزمة. لا يُثبّت السكربت LibreOffice على مستوى النظام.
+3. يمكن تشغيل المصدر بـ `Start-Windows.cmd`. يستخدم هذا الوضع المحرّكات المُعدّة في مجلّد البناء أو LibreOffice/Tesseract الموجودين محليًّا؛ لا تنطبق متطلّبات التطوير على مستخدم حزمة EXE.
+4. التحقّق الإلزاميّ عند البناء: يُفحَص SHA-256 لمثبّت LibreOffice الرسميّ وملفّات CRT المأخوذة منه، وتُحفَظ الرخصة والمصدر وملفّ جرد تجزئة الملفات. يُختبَر تحويل DOCX وPPTX وTXT فعليًّا وOCR باللغتين دون مصدر شبكيّ. يلزم تكرار الاختبار بعد تثبيت Setup EXE على ويندوز قبل النشر.
 
 على Linux أو macOS: `sh Start-Unix.sh`. يمكن التشغيل من الطرفية بـ `python app.py --no-browser` واستخدام عنوان `127.0.0.1` المطبوع. لا يتطلّب البرنامج Node.js أو qBittorrent أو أيّ خدمة خارجية لتحويل المستندات.
 
@@ -88,7 +93,7 @@
 - 1–4 عمليات متزامنة؛ أولوية قابلة للتعديل، وتصفية، وتصنيف، وبحث وفرز، وتحديد متعدد.
 - إيقاف/استئناف/إلغاء، إعادة المحاولة يدويًّا، وإعادة تلقائية لأخطاء الشبكة (0–2). الاستئناف يعيد طلب الملف من أوّله ولا يعد باستئناف من البايت المُنقَطع؛ تُحفَظ الصيغ التي اكتملت بالفعل.
 - متابعة حجم الملفّ، البايتات المحمّلة، السرعة ومخطّط السرعة الفعليّة، والوقت المتبقّي عندما يُعرَف الحجم والسرعة؛ لا تُختلق قيم غير متاحة. النسبة تجمع 85% لنقل المصدر و15% للتحويل والحفظ.
-- حفظ PDF أو DOCX أو TXT أو مجموعة منها في المهمّة نفسها. PDF الأصليّ وDOCX الأصليّ يُحفَظان كما هما. التصدير إلى DOCX/TXT من PDF/PPTX هو استخراج نصّيّ، وليس إعادة بناء تنسيق الشرائح أو الصور. لا يوجد OCR. تحويل DOCX/PPTX/TXT إلى PDF يتطلّب [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/)، مع الحفاظ على التخطيط بحسب قدرة محرّك التحويل. لا يتطلّب PDF الأصليّ LibreOffice.
+- حفظ PDF أو DOCX أو TXT أو مجموعة منها في المهمّة نفسها. PDF الأصليّ وDOCX الأصليّ يُحفَظان كما هما. التصدير إلى DOCX/TXT من PDF/PPTX هو استخراج نصّيّ، وليس إعادة بناء تنسيق الشرائح أو الصور. يتوفّر OCR محلّيّ اختياريّ لوضع صور الصفحات المُصرَّح بها. تحويل DOCX/PPTX/TXT إلى PDF يستخدم [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/) المُرفق في بناء Windows، مع الحفاظ على التخطيط بحسب قدرة محرّك التحويل. لا يتطلّب PDF الأصليّ LibreOffice.
 - حدّ 50 MB لكلّ ملفّ و500 صفحة PDF؛ حدود لمحتوى Office المضغوط. لا يُستبدَل ملفّ موجود؛ يُضاف رقم عند تكرار الاسم. عند إخفاق بعض الصيغ يظهر «مكتمل جزئيًّا».
 - واجهة عربيّة وإنجليزية، ووضع فاتح وداكن، ولوحة تفاصيل، وسجلّ عمليّات، وفتح الملفّات ومجلّداتها، وتصدير قائمة المهام بصيغة JSON.
 
@@ -155,4 +160,4 @@ python tests/browser_smoke.py --screenshots qa
 
 The existing 0.5.0 repository was reviewed at commit `edd5ec3d7fe114e40246e77693d03964542950a5`. It provided a sequential desktop/web workflow, ephemeral jobs and PDF output. Version 0.6.4 is a self-contained successor with a Python scheduler and local browser-based desktop UI, preserving the project's Arabic filenames and safe duplicate handling. It deliberately uses explicit authorized download links rather than the earlier embed rendering worker. The app uses original branding and layout; the reference is [qBittorrent](https://github.com/qbittorrent/qBittorrent), not its BitTorrent engine or a replica of its interface.
 
-Runtime: Python 3.10+, pypdf, python-docx; LibreOffice optional. PyInstaller is needed only for the Windows build script. Tests use original/generated fixtures, not protected content. The Windows release workflow gates publishing on a native executable self-test, browser smoke test, real HTTPS fixture download, and installed-app test. The Scribd public-domain probe records success or unavailability separately; an unavailable probe does not mean Scribd downloading succeeded.
+Windows package runtime: embedded Python, pypdf, python-docx, the adjacent pinned official LibreOffice conversion engine with its app-local CRT, and the adjacent pinned Tesseract runtime. The Windows GUI uses the OS Edge/default browser. Developer/source mode requires Python 3.10+ and local conversion/OCR tools; PyInstaller is build-only. Tests use original/generated fixtures, not protected content. The Windows release workflow gates publishing on a native executable self-test, browser smoke test, real HTTPS fixture download, and installed-app test. The Scribd public-domain probe records success or unavailability separately; an unavailable probe does not mean Scribd downloading succeeded.

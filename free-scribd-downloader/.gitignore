@@ -17,3 +17,8 @@ qa/
 
 !build/prepare_ocr.ps1
 build/ocr-runtime/
+!build/prepare_office.ps1
+!build/office-pin.json
+!build/office_manifest.py
+build/office-runtime/
+build/office-extract-*/
