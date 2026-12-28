@@ -21,10 +21,10 @@ _VISIBLE=r"""(() => {
 
 def render_cards(url,validate,project,*,browsers=None):
     available=_browser_paths() if browsers is None else browsers
-    if not available:return []
+    if not available:return None
     deadline=time.monotonic()+25
     with tempfile.TemporaryDirectory(prefix='fsd-content-search-',ignore_cleanup_errors=True) as name:
-        profile=Path(name)/'profile';proc=None
+        profile=Path(name)/'profile';proc=None;navigated=False
         try:
             flags=({'creationflags':getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)|getattr(subprocess,'CREATE_NO_WINDOW',0)} if os.name=='nt' else {'start_new_session':True})
             proc=_start_owned_browser(_browser_args(available[0],profile,False),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
@@ -36,13 +36,14 @@ def render_cards(url,validate,project,*,browsers=None):
                     except (OSError,http.client.HTTPException,ValueError):pass
                     if ws_url:break
                 time.sleep(.15)
-            if not ws_url:return []
+            if not ws_url:return None
             with connect(ws_url,proxy=None,compression=None,max_size=2*1024*1024,open_timeout=2,close_timeout=.2,ping_interval=None) as ws:
                 page=_PageCDP(ws,deadline)
                 try:
+                    navigated=True
                     try:nav=page.command('Page.navigate',{'url':url},seconds=8)
                     except TimeoutError:nav={}
-                    if nav.get('errorText'):return []
+                    if nav.get('errorText'):raise Unavailable('Ordinary public search navigation did not load.')
                     while time.monotonic()<deadline-1:
                         js=page.command('Runtime.evaluate',{'expression':_VISIBLE,'returnByValue':True},seconds=2)
                         val=js.get('result',{}).get('value',{})
@@ -57,6 +58,8 @@ def render_cards(url,validate,project,*,browsers=None):
                     try:page.command('Browser.close',seconds=.3)
                     except (TimeoutError,WebSocketException,OSError,_CDPError,ValueError):pass
         except Unavailable:raise
-        except (OSError,ValueError,TimeoutError,TypeError,WebSocketException,_CDPError,subprocess.SubprocessError):return []
+        except (OSError,ValueError,TimeoutError,TypeError,WebSocketException,_CDPError,subprocess.SubprocessError) as exc:
+            if navigated:raise Unavailable('Ordinary public browser search did not complete.') from exc
+            return None
         finally:
             if proc is not None:_release_owned_browser(proc)

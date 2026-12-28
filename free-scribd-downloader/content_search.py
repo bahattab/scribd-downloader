@@ -129,18 +129,23 @@ def _one(platform,query,index,transport,renderer):
     def check():
         if time.monotonic()>deadline:raise Interrupted()
     try:
-        data,mime,_,final=transport(official,check,lambda *_:None,max_size=MAX_RESPONSE,accept='text/html,application/xhtml+xml',url_validator=lambda u:_official_validator(u,platform,query))
-        final=_official_validator(final,platform,query)
-        rows=_rank(parse_official(data,final,platform),query)
-        if not rows and renderer is not None:
-            # Render an ordinary public HTML response if client-side result
-            # cards have not yet appeared. No browser attempt after denial.
+        # The official sites render search results client-side. Use normal
+        # browser navigation first, and use simple HTML only if no browser
+        # could be started. Never switch methods after an access challenge.
+        rendered=None
+        if renderer is not None:
             def project(links):
                 return _rank([r for link in links[:450] if isinstance(link,dict)
                     and (r:=_record(link.get('url'),link.get('title',''),platform,'official'))],query)
-            rows=renderer(official,lambda u:_official_validator(u,platform,query),project)
+            rendered=renderer(official,lambda u:_official_validator(u,platform,query),project)
+        if rendered is None:
+            data,mime,_,final=transport(official,check,lambda *_:None,max_size=MAX_RESPONSE,accept='text/html,application/xhtml+xml',url_validator=lambda u:_official_validator(u,platform,query))
+            final=_official_validator(final,platform,query)
+            rows=_rank(parse_official(data,final,platform),query)
+        else:rows=rendered
         official_status='results' if rows else 'no-public-cards'
-    except (Unavailable,TemporaryFailure,Interrupted,ValueError,OSError) as exc:notes.append('Official catalogue did not return usable public results.')
+    except (Unavailable,TemporaryFailure,Interrupted,ValueError,OSError) as exc:
+        notes.append('Official catalogue did not return usable public results: '+(str(exc)[:200] or type(exc).__name__))
     if not rows and index:
         deadline=time.monotonic()+25
         expected=_index_url(platform,query)

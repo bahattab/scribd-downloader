@@ -57,3 +57,16 @@ class RenderedSearchTest(unittest.TestCase):
         source='data:text/html,'+quote('<html><body><script>setTimeout(()=>{let a=document.createElement("a");a.href="https://www.scribd.com/document/123/Research";a.textContent="Research Process";document.body.append(a)},500)</script></body></html>')
         links=render_cards(source,lambda u:self.assertEqual(u,source),lambda rows:rows,browsers=browser)
         self.assertEqual(links,[{'url':'https://www.scribd.com/document/123/Research','title':'Research Process'}])
+
+class OfficialBrowserPreferenceTest(unittest.TestCase):
+    def test_browser_first_and_no_retry_after_challenge(self):
+        def forbidden(*a,**k):raise AssertionError('HTTP should not follow browser challenge')
+        def blocked(*a):raise Unavailable('Official search displayed a challenge; stopped.')
+        result=search_public_content('Research Process','scribd',False,transport=forbidden,renderer=blocked)
+        self.assertEqual(result['total'],0)
+        self.assertEqual(result['platforms'][0]['officialStatus'],'unavailable')
+        def mock_browser(url,validate,project):
+            validate(url)
+            return project([{'url':'https://www.scribd.com/document/493650750/Research-Process','title':'8 Stages of the Research Process'}])
+        result=search_public_content('Research Process','scribd',False,transport=forbidden,renderer=mock_browser)
+        self.assertEqual(result['total'],1)
