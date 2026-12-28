@@ -80,7 +80,7 @@ jobs:
           if-no-files-found: error
 
   publish-preview:
-    if: github.ref == 'refs/heads/qa/independent-windows-0616' && github.event.head_commit.message == 'Preview 0.6.16-rc.1: browser-first printing and search fixes'
+    if: github.ref == 'refs/heads/qa/independent-windows-0616' && github.event.head_commit.message == 'Preview 0.6.16-rc.1 - browser-first printing and search fixes'
     needs: package
     runs-on: ubuntu-latest
     permissions:
