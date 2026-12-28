@@ -168,9 +168,9 @@ def _rank(rows,query):
         if row['id'] not in unique or score>unique[row['id']][0]:unique[row['id']]=(score,row)
     return [r for _,r in sorted(unique.values(),key=lambda v:v[0],reverse=True)[:LIMIT]]
 
-def _one(platform,query,index,transport,renderer):
+def _one(platform,query,index,transport,renderer,visible_chrome=False,native_renderer=False):
     official=official_url(platform,query);notes=[];rows=[];official_status='unavailable';index_status='disabled'
-    deadline=time.monotonic()+25;browser_status='not-used';index_source=None;index_attempts=[]
+    deadline=time.monotonic()+25;browser_status='not-used';index_source=None;index_attempts=[];browser_evidence={}
     def check():
         if time.monotonic()>deadline:raise Interrupted()
     try:
@@ -183,8 +183,12 @@ def _one(platform,query,index,transport,renderer):
             def project(links):
                 return _rank([r for link in links[:450] if isinstance(link,dict)
                     and (r:=_record(link.get('url'),link.get('title',''),platform,'official'))],query)
-            rendered=renderer(official,lambda u:_official_validator(u,platform,query),project)
+            args=(official,lambda u:_official_validator(u,platform,query),project)
+            rendered=renderer(*args,visible=visible_chrome,evidence=browser_evidence) if native_renderer else renderer(*args)
         if rendered is None:
+            if visible_chrome:
+                browser_status='startup-unavailable'
+                raise Unavailable('Visible Chrome could not start. No hidden browser or official HTTP fallback was used.')
             if renderer is not None:
                 browser_status='startup-unavailable';notes.append('Local browser could not start; tried ordinary public HTML.')
             deadline=time.monotonic()+25
@@ -216,16 +220,22 @@ def _one(platform,query,index,transport,renderer):
                 index_source=source;break
         index_status='results' if rows else 'no-results' if any(a['status']=='no-results' for a in index_attempts) else 'unavailable'
     return {'platform':platform,'officialUrl':official,'officialStatus':official_status,'browserStatus':browser_status,
+            'browserMode':'visible-chrome' if visible_chrome else 'background','browserEvidence':browser_evidence,
             'indexStatus':index_status,'indexSource':index_source,'indexAttempts':index_attempts,'indexUrl':_ddg_url(platform,query) if index else None,
             'warnings':notes,'results':rows}
 
-def search_public_content(query,platform='all',index=True,*,transport=fetch,renderer=None):
+def search_public_content(query,platform='all',index=True,*,transport=fetch,renderer=None,visible_chrome=False):
     query=search_query(query)
-    if platform not in ('all',*SITES) or type(index) is not bool:raise ValueError('Choose a valid catalogue and index option.')
-    if renderer is None and transport is fetch:
+    if platform not in ('all',*SITES) or type(index) is not bool or type(visible_chrome) is not bool:raise ValueError('Choose a valid catalogue and index option.')
+    native_renderer=renderer is None and transport is fetch
+    if native_renderer:
         from catalogue_cards import render_cards
         renderer=render_cards
     platforms=list(SITES) if platform=='all' else [platform]
-    with ThreadPoolExecutor(max_workers=len(platforms)) as workers:
-        reports=list(workers.map(lambda site:_one(site,query,index,transport,renderer),platforms))
+    # One visible Chrome window at a time; the user can observe normal pages.
+    if visible_chrome:
+        reports=[_one(site,query,index,transport,renderer,True,native_renderer) for site in platforms]
+    else:
+        with ThreadPoolExecutor(max_workers=len(platforms)) as workers:
+            reports=list(workers.map(lambda site:_one(site,query,index,transport,renderer,False,native_renderer),platforms))
     return {'query':query,'platforms':reports,'total':sum(len(r['results']) for r in reports),'partial':any(r['officialStatus']!='results' for r in reports),'availability':'unverified'}

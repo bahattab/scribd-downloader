@@ -139,7 +139,7 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
                         if v!={}:raise ValueError('Invalid clipboard focus request.')
                         result={'focused':bool(desktop_window and manager.settings.get('clipboardMonitor') and raise_clipboard_window())}
                     elif p=='/api/podcast-preview':result=manager.preview_podcasts(v.get('url'))
-                    elif p=='/api/content-search':result=search_public_content(v.get('query'),v.get('platform','all'),v.get('index',True))
+                    elif p=='/api/content-search':result=search_public_content(v.get('query'),v.get('platform','all'),v.get('index',True),visible_chrome=v.get('visibleChrome',True))
                     elif p=='/api/podcast-search':result=manager.search_podcasts(v.get('query'),v.get('kind','all'),v.get('page',1),v.get('source','auto'),v.get('visible',False))
                     elif p=='/api/browser-handoff-start':result=handoffs.start(v.get('query'),v.get('kind','all'),v.get('page',1),self.server.server_port,extension_folder)
                     elif p=='/api/browser-handoff-status':result=handoffs.status(v.get('token'))

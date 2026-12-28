@@ -3,9 +3,12 @@
 Ported from the historic worker's Page.printToPDF and IO.read/IO.close routines.
 The original embed rewrite and CSS manipulation are not used. A real, ordinary
 anonymous download of the same Scribd document must be available first.
+Production viewer printing uses an ordinary visible Chrome window in an isolated
+profile and requires an observed native window on Windows.
 """
 from __future__ import annotations
 import base64
+from contextlib import contextmanager
 import hashlib
 import http.client
 import io
@@ -22,9 +25,10 @@ from pypdf import PdfReader
 from websockets.sync.client import connect
 from websockets.exceptions import WebSocketException
 
-from catalogue_browser import (_browser_paths,_browser_args,_start_owned_browser,
+from catalogue_browser import (_browser_paths,_chrome_paths,_native_visible_browser_window,
+    _browser_args,_start_owned_browser,
     _release_owned_browser,_port_from_profile,_local_page_socket,_PageCDP,_CDPError)
-from documents import (checked_url, normalize_input_url, scribd_host, SCRIBD_PAGE,
+from documents import (checked_url, normalize_input_url, scribd_host, slideshare_host, SCRIBD_PAGE,
     PUBLIC_DOWNLOAD, PublicLinks, fetch, html_type, identify, Unavailable, MAX_SIZE,
     safe_name, name_for_url, Interrupted)
 
@@ -131,67 +135,179 @@ def _read_pdf_stream_to_file(page,handle,filename,check):
         except (TimeoutError,OSError,_CDPError,WebSocketException,ValueError):pass
 
 
-def _render_normal_print(url,expected,check,validate_url,browsers=None):
-    """Normal print CSS only. Caller must first verify the source's permission.
+class _ViewerPageCDP(_PageCDP):
+    """Retain only HTTP status of the validated ordinary viewer document."""
+    def __init__(self,ws,deadline,validate_url):
+        super().__init__(ws,deadline)
+        self.validate_url=validate_url
 
-    The optional browser argument is for original local QA fixtures, never
-    sourced from a URL or exposed to the app API.
+    def _event(self,event):
+        if event.get('method')!='Network.responseReceived':return
+        params=event.get('params',{})
+        if not isinstance(params,dict) or params.get('type')!='Document':return
+        response=params.get('response',{})
+        if not isinstance(response,dict):return
+        try:
+            self.validate_url(response.get('url'))
+            status=response.get('status')
+            if type(status) in (int,float) and 100<=status<=599:self.http_status=int(status)
+        except (TypeError,ValueError,OverflowError,AssertionError):pass
+
+
+@contextmanager
+def _ordinary_viewer_page(url,check,validate_url,*,visible,browsers=None,evidence=None):
+    """Own one temporary profile and page, with no alternate navigation.
+
+    Explicit browser binaries/headless are local test hooks only; production
+    callers select installed stable Google Chrome and request its GUI window.
     """
-    available=_browser_paths() if browsers is None else browsers
-    if not available:raise Unavailable('No installed Chrome/Edge/Chromium browser is available for viewer export.')
+    info={} if evidence is None else evidence
+    info.update(browserMode='visible-chrome' if visible else 'headless-fixture',
+                visibleWindowObserved=None,ordinaryNavigationAttempted=False,
+                httpStatus=None)
+    available=(_chrome_paths() if visible else _browser_paths()) if browsers is None else browsers
+    if not available:raise Unavailable('Installed Google Chrome is required for visible viewer export.' if visible else 'No browser is available for the local fixture.')
     with tempfile.TemporaryDirectory(prefix='fsd-legacy-viewer-',ignore_cleanup_errors=True) as td:
         root=Path(td);profile=root/'profile';proc=None
         deadline=time.monotonic()+90
         try:
             check()
-            flags=({'creationflags':getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)|getattr(subprocess,'CREATE_NO_WINDOW',0)} if os.name=='nt' else {'start_new_session':True})
-            proc=_start_owned_browser(_browser_args(available[0],profile,False),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
-            startup=time.monotonic()+10;ws_url=None
+            flags=({'creationflags':getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0) |
+                (0 if visible else getattr(subprocess,'CREATE_NO_WINDOW',0))} if os.name=='nt'
+                else {'start_new_session':True})
+            proc=_start_owned_browser(_browser_args(available[0],profile,visible),
+                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
+            startup=time.monotonic()+12;ws_url=None
             while proc.poll() is None and time.monotonic()<startup:
                 check()
+                if visible and os.name=='nt':
+                    info['visibleWindowObserved']=_native_visible_browser_window(proc.pid)
                 port=_port_from_profile(profile)
-                if port:
+                if port and ws_url is None:
                     try:ws_url=_local_page_socket(port,.6)
                     except (OSError,http.client.HTTPException,ValueError):pass
-                    if ws_url:break
-                time.sleep(.1)
-            if not ws_url:raise Unavailable('The isolated browser could not start.')
-            with connect(ws_url,proxy=None,compression=None,max_size=MAX_WIRE,open_timeout=2,close_timeout=.2,ping_interval=None) as ws:
-                page=_PageCDP(ws,deadline)
+                if ws_url and (not visible or os.name!='nt' or info['visibleWindowObserved'] is True):break
+                time.sleep(.15)
+            if not ws_url:raise Unavailable('The isolated Chrome browser could not start.')
+            if visible and os.name=='nt' and info['visibleWindowObserved'] is not True:
+                raise Unavailable('No native visible Chrome window was observed; viewer export stopped.')
+            with connect(ws_url,proxy=None,compression=None,max_size=MAX_WIRE,open_timeout=2,
+                         close_timeout=.2,ping_interval=None) as ws:
+                page=_ViewerPageCDP(ws,deadline,validate_url)
                 try:
+                    page.command('Network.enable',seconds=2)
+                    info['ordinaryNavigationAttempted']=True
                     nav=page.command('Page.navigate',{'url':url},seconds=15)
                     if nav.get('errorText'):raise Unavailable('Ordinary viewer navigation failed.')
-                    until=time.monotonic()+25
-                    while True:
-                        check();status=_visible_status(page)
-                        if status.get('url')=='about:blank' and time.monotonic()<until:
-                            time.sleep(.2);continue
-                        validate_url(status.get('url'))
-                        if status.get('blocked'):raise Unavailable('The ordinary viewer shows a download, login, or access restriction; no PDF printed.')
-                        if status.get('ready')=='complete' and status.get('pages')==expected and status.get('total')==expected:break
-                        if time.monotonic()>until:raise Unavailable('Not all expected pages are visible in the ordinary viewer; no PDF printed.')
-                        time.sleep(.2)
-                    # This is the 0.5 browser print mechanism, without removing
-                    # viewer styles, altering the DOM or isolating hidden pages.
-                    result=page.command('Page.printToPDF',{'landscape':False,'displayHeaderFooter':False,
-                        'printBackground':True,'scale':1,'preferCSSPageSize':True,
-                        'transferMode':'ReturnAsStream'},seconds=20)
-                    handle=result.get('stream')
-                    if not isinstance(handle,str) or not handle:raise Unavailable('The browser did not return a PDF stream.')
-                    output=root/'viewer.pdf';_read_pdf_stream_to_file(page,handle,output,check)
-                    data=output.read_bytes()
-                    if identify(data)!='pdf' or len(PdfReader(io.BytesIO(data)).pages)!=expected:
-                        raise Unavailable('Printed PDF page count differs from the independently downloaded original.')
-                    return data
+                    yield page,root,proc,info
                 finally:
+                    info['httpStatus']=page.http_status
                     try:page.command('Browser.close',seconds=.5)
                     except (TimeoutError,OSError,WebSocketException,_CDPError,ValueError):pass
         except Interrupted:raise
         except Unavailable:raise
         except (OSError,ValueError,TimeoutError,WebSocketException,_CDPError,subprocess.SubprocessError) as exc:
-            raise Unavailable('The isolated browser could not complete a normal authorized print.') from exc
+            raise Unavailable('The isolated Chrome browser could not complete the ordinary viewer operation.') from exc
         finally:
             if proc is not None:_release_owned_browser(proc)
+
+
+def _read_viewer_status(page,check,validate_url,until):
+    """One read of ordinary public status; never read page content."""
+    check()
+    status=_visible_status(page)
+    if status.get('blocked') or page.http_status in (401,403,429,451):
+        raise Unavailable('The ordinary viewer shows a download, login, or access restriction; no PDF printed.')
+    if status.get('url')=='about:blank' and time.monotonic()<until:return None
+    validate_url(status.get('url'))
+    return status
+
+
+def _render_normal_print(url,expected,check,validate_url,browsers=None,*,visible=True,evidence=None):
+    """Normal print CSS only. Caller must first verify the source's permission.
+
+    Installed stable Google Chrome is used in production. The optional browser
+    and headless parameters are for project-owned local QA fixtures only; they
+    are never sourced from a URL or exposed to the app API.
+    """
+    with _ordinary_viewer_page(url,check,validate_url,visible=visible,browsers=browsers,evidence=evidence) as (page,root,proc,info):
+        until=time.monotonic()+25
+        while True:
+            status=_read_viewer_status(page,check,validate_url,until)
+            if status is not None and status.get('ready')=='complete' and status.get('pages')==expected and status.get('total')==expected:break
+            if time.monotonic()>until:raise Unavailable('Not all expected pages are visible in the ordinary viewer; no PDF printed.')
+            time.sleep(.2)
+        if visible and os.name=='nt':
+            info['visibleWindowObserved']=_native_visible_browser_window(proc.pid)
+            if info['visibleWindowObserved'] is not True:
+                raise Unavailable('The native Chrome window was lost before printing; no PDF printed.')
+        # This is the 0.5 browser print mechanism, without removing
+        # viewer styles, altering the DOM or isolating hidden pages.
+        result=page.command('Page.printToPDF',{'landscape':False,'displayHeaderFooter':False,
+            'printBackground':True,'scale':1,'preferCSSPageSize':True,
+            'transferMode':'ReturnAsStream'},seconds=20)
+        handle=result.get('stream')
+        if not isinstance(handle,str) or not handle:raise Unavailable('The browser did not return a PDF stream.')
+        output=root/'viewer.pdf';_read_pdf_stream_to_file(page,handle,output,check)
+        data=output.read_bytes()
+        if identify(data)!='pdf' or len(PdfReader(io.BytesIO(data)).pages)!=expected:
+            raise Unavailable('Printed PDF page count differs from the independently downloaded original.')
+        return data
+
+
+def _ordinary_observation_identity(source):
+    """Restrict observation to a normal public result page, not preview routes."""
+    value=checked_url(source);p=urlsplit(value)
+    if p.query:raise ValueError('Use the ordinary result URL without a query.')
+    if scribd_host(p.hostname) and SCRIBD_PAGE.fullmatch(p.path):
+        return 'scribd',p.path.split('/')[2]
+    if slideshare_host(p.hostname):
+        match=re.fullmatch(r'/slideshow/[^/]+/([0-9]+)/?',p.path,re.I)
+        if match:return 'slideshare',match[1]
+    raise ValueError('Use an ordinary Scribd document or SlideShare slideshow result.')
+
+
+def observe_public_viewer(source,check=lambda:None):
+    """QA observation only, after a successful public catalogue search.
+
+    Opens precisely one ordinary result page in visible isolated Chrome.
+    Records navigation/access state, never prints, captures/saves content,
+    reads document text, or establishes any download authorization.
+    """
+    identity=_ordinary_observation_identity(source)
+    result={'platform':identity[0],'status':'unavailable','blocked':None,
+            'visiblePageCount':None,'declaredPageCount':None,'captureVerified':False}
+    def validator(value):
+        if _ordinary_observation_identity(value)!=identity:
+            raise ValueError('The ordinary viewer redirected to a different document.')
+        return value
+    try:
+        with _ordinary_viewer_page(source,check,validator,visible=True,evidence=result) as (page,_,_,_):
+            until=time.monotonic()+12
+            while time.monotonic()<until:
+                check()
+                status=_visible_status(page)
+                if status.get('blocked') or page.http_status in (401,403,429,451):
+                    result.update(status='access-restricted',blocked=True)
+                    return result
+                if status.get('url')=='about:blank':
+                    time.sleep(.2);continue
+                validator(status.get('url'))
+                if status.get('ready')=='complete':
+                    result.update(status='ordinary-navigation-complete',blocked=False)
+                    # The existing page-count selector recognizes Scribd only.
+                    # Do not invent a SlideShare count or equate a visible
+                    # count with complete or authorized viewer pages.
+                    if identity[0]=='scribd':
+                        result.update(visiblePageCount=status.get('pages'),
+                                      declaredPageCount=status.get('total'))
+                    return result
+                time.sleep(.2)
+            result['status']='navigation-not-verified'
+    except Interrupted:raise
+    except (Unavailable,ValueError) as exc:
+        result['reason']=str(exc)[:250]
+    return result
 
 
 def _text_identity(data,check):
@@ -210,9 +326,14 @@ def acquire_viewer_export(source,check,progress,rate=0,*,transport=fetch,rendere
     expected=len(PdfReader(io.BytesIO(original)).pages)
     reference=_text_identity(original,check)
     identity=_identity(final)
-    data=renderer(final,expected,check,lambda value:_same_document(value,identity))
+    browser_evidence={}
+    validator=lambda value:_same_document(value,identity)
+    if renderer is _render_normal_print:
+        data=renderer(final,expected,check,validator,evidence=browser_evidence)
+    else:
+        data=renderer(final,expected,check,validator)
     if _text_identity(data,check)!=reference:
         raise Unavailable('Printed pages do not match the complete original text in order; no viewer PDF saved.')
     return data,'pdf',title,{'source':final,'originalDownload':direct,'pages':expected,
         'originalSha256':hashlib.sha256(original).hexdigest(),'matchedTextOrder':True,
-        'generatedSha256':hashlib.sha256(data).hexdigest()}
+        'generatedSha256':hashlib.sha256(data).hexdigest(),**browser_evidence}

@@ -133,6 +133,65 @@ def _browser_paths():
     return list(unique.values())[:6]
 
 
+def _chrome_paths():
+    """Installed stable Google Chrome only; no stealth, profile reuse or substitute."""
+    paths=[]
+    if os.name=='nt':
+        for key in ('ProgramFiles','ProgramFiles(x86)','ProgramW6432','LOCALAPPDATA'):
+            root=os.environ.get(key)
+            if root:paths.append(Path(root)/'Google/Chrome/Application/chrome.exe')
+    elif sys.platform=='darwin':
+        paths=[Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')]
+    else:
+        paths=[Path('/usr/bin/google-chrome'),Path('/usr/bin/google-chrome-stable'),Path('/opt/google/chrome/google-chrome')]
+    unique={}
+    for path in paths:
+        try:
+            if path.is_file():unique.setdefault(os.path.normcase(str(path.resolve())),str(path))
+        except OSError:pass
+    return list(unique.values())
+
+
+def _native_visible_browser_window(pid):
+    """Observe a non-minimized native Chrome top-level window owned by this PID.
+
+    Does not enumerate titles, other browser data, other sessions or user
+    profiles. None means native Windows evidence is not applicable.
+    """
+    if os.name!='nt':return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32=ctypes.WinDLL('user32',use_last_error=True)
+        callback_type=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
+        user32.EnumWindows.argtypes=[callback_type,wintypes.LPARAM]
+        user32.EnumWindows.restype=wintypes.BOOL
+        user32.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype=wintypes.DWORD
+        user32.IsWindowVisible.argtypes=[wintypes.HWND];user32.IsWindowVisible.restype=wintypes.BOOL
+        user32.IsIconic.argtypes=[wintypes.HWND];user32.IsIconic.restype=wintypes.BOOL
+        user32.GetClassNameW.argtypes=[wintypes.HWND,wintypes.LPWSTR,ctypes.c_int]
+        user32.GetClassNameW.restype=ctypes.c_int
+        user32.GetWindowRect.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype=wintypes.BOOL
+        found=False
+        @callback_type
+        def examine(hwnd,_):
+            nonlocal found
+            owner=wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd,ctypes.byref(owner))
+            if owner.value!=pid or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):return True
+            cls=ctypes.create_unicode_buffer(128);rect=wintypes.RECT()
+            if (user32.GetClassNameW(hwnd,cls,len(cls)) and cls.value=='Chrome_WidgetWin_1'
+                    and user32.GetWindowRect(hwnd,ctypes.byref(rect))
+                    and rect.right-rect.left>=100 and rect.bottom-rect.top>=100):
+                found=True;return False
+            return True
+        user32.EnumWindows(examine,0)
+        return found
+    except (OSError,ValueError,AttributeError):return False
+
+
 def _browser_args(browser, profile, visible):
     argv = [browser, '--user-data-dir=' + str(profile), '--remote-debugging-address=127.0.0.1',
             '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',

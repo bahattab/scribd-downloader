@@ -1,4 +1,4 @@
-name: Offline Windows runtime and desktop regression 0616 QA only
+name: Visible Chrome Windows 0616 acceptance (QA only)
 on:
   push:
     branches: [qa/desktop-close-0616]
@@ -22,12 +22,70 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Prepare pinned OCR runtime and build dependencies
+      - name: Prepare source UI controller (separate from visible Google Chrome)
         run: |
+          New-Item -ItemType Directory -Force qa | Out-Null
           python -m pip install -r build/requirements.txt playwright "mutagen>=1.47,<2"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m playwright install chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual source app UI, visible Chrome, three official catalogues
+        id: source_probe
+        continue-on-error: true
+        run: python tests/content_search_live_ui.py --report qa/content-search-live-ui-source.json
+      - name: Actual visible Chrome print (owned fixture, not a platform capture)
+        id: fixture_probe
+        continue-on-error: true
+        run: python tests/test_legacy_viewer.py --visible-fixture-report qa/visible-viewer-fixture.json
+      - name: Check source visible-Chrome gate before expensive build
+        if: always()
+        id: source_gate
+        env:
+          SOURCE_OUTCOME: ${{ steps.source_probe.outcome }}
+          FIXTURE_OUTCOME: ${{ steps.fixture_probe.outcome }}
+        run: |
+          New-Item -ItemType Directory -Force qa | Out-Null
+          $sourcePath = 'qa/content-search-live-ui-source.json'
+          $fixturePath = 'qa/visible-viewer-fixture.json'
+          $sourceOK = $false
+          $fixtureOK = $false
+          $captureOK = $false
+          if (Test-Path $sourcePath) {
+            $source = Get-Content $sourcePath -Raw | ConvertFrom-Json
+            $sourceOK = $env:SOURCE_OUTCOME -eq 'success' -and $source.actualUI -eq $true -and $source.installedEXE -eq $false -and $source.os -eq 'win32' -and $source.requestedBrowserMode -eq 'visible-chrome' -and $source.independentIndexEnabled -eq $false -and $source.allOfficialCataloguesReturnedResults -eq $true -and $source.visibleChromePassed -eq $true -and @($source.browserErrors).Count -eq 0 -and @($source.search).Count -eq 3
+            foreach ($platform in @('scribd','slideshare','everand')) {
+              $rows = @($source.search | Where-Object { $_.platform -eq $platform })
+              $row = $rows | Select-Object -First 1
+              $sourceOK = $sourceOK -and $rows.Count -eq 1 -and $row.officialPassed -eq $true -and $row.officialStatus -eq 'results' -and $row.browserMode -eq 'visible-chrome' -and $row.browserEvidence.chrome -eq $true -and $row.browserEvidence.headless -eq $false -and $row.browserEvidence.visibleWindowObserved -eq $true -and $row.browserEvidence.navigationStarted -eq $true -and $row.indexStatus -eq 'disabled' -and @($row.indexAttempts).Count -eq 0 -and $row.renderedExactMetadata -eq $true -and $row.relevantCount -gt 0
+            }
+            $captureOK = $source.realPlatformCapturePassed -eq $true -and @($source.capture).Count -eq 2
+            foreach ($platform in @('scribd','slideshare')) {
+              $rows = @($source.capture | Where-Object { $_.platform -eq $platform -and $_.captureVerified -eq $true -and $_.actualAppQueue -eq $true })
+              $captureOK = $captureOK -and $rows.Count -eq 1
+            }
+          }
+          if (Test-Path $fixturePath) {
+            $fixture = Get-Content $fixturePath -Raw | ConvertFrom-Json
+            $fixtureOK = $env:FIXTURE_OUTCOME -eq 'success' -and $fixture.ok -eq $true -and $fixture.visibleWindowObserved -eq $true -and $fixture.pages -eq 2 -and $fixture.fixtureSource -eq 'project-owned original HTML' -and $fixture.platformCaptureVerified -eq $false
+          }
+          $allow = $sourceOK -and $fixtureOK
+          @{sourceOfficialVisibleChrome=$sourceOK;visibleFixturePassed=$fixtureOK;sourceRealPlatformCapture=$captureOK;buildAllowed=$allow;releaseApproval=$false} | ConvertTo-Json | Set-Content -Encoding ascii qa/visible-chrome-source-gate.json
+          "build_allowed=$($allow.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          if (-not $allow) { Write-Warning "Source official catalogue/visible Chrome acceptance is incomplete; private installer build deferred. See preserved observations." }
+      - name: Preserve source observations immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visible-chrome-0616-source-reports
+          path: |
+            free-scribd-downloader/qa/content-search-live-ui-source.json
+            free-scribd-downloader/qa/visible-viewer-fixture.json
+            free-scribd-downloader/qa/visible-chrome-source-gate.json
+          if-no-files-found: warn
+          retention-days: 5
+      - name: Prepare pinned OCR runtime and build dependencies
+        if: steps.source_gate.outputs.build_allowed == 'true'
+        run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup --yes --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -35,21 +93,16 @@ jobs:
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_ocr.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from ocr_pipeline import ocr_available; assert ocr_available('eng+ara')"
-      - name: Actual anonymous ordinary engine probe (not release approval)
-        run: |
-          New-Item -ItemType Directory -Force qa | Out-Null
-          python tests/platform_direct_qa.py --report qa/platform-direct-qa.json
       - name: Live HTTPS 0.5-style fallback on project-owned original pages
+        if: steps.source_gate.outputs.build_allowed == 'true'
         run: python tests/legacy_page_live_qa.py --report qa/legacy-page-live-qa.json
-      - name: Actual unified catalogue and authorized v0.5 viewer observations
-        run: python tests/content_search_live_qa.py --report qa/content-search-live-qa.json
-      - name: Actual unified search in Windows application UI
-        run: python tests/content_search_live_ui.py --report qa/content-search-live-ui-source.json
       - name: Prepare official hash-pinned offline LibreOffice
+        if: steps.source_gate.outputs.build_allowed == 'true'
         run: |
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_office.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Source and browser regressions
+        if: steps.source_gate.outputs.build_allowed == 'true'
         run: |
           python -m unittest discover -s tests -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -57,10 +110,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/add_without_checkbox_smoke.py --report qa/add-without-checkbox.json
       - name: Unified catalogue browser UI and queue regression
+        if: steps.source_gate.outputs.build_allowed == 'true'
         run: python tests/content_search_ui.py --report qa/content-search-ui.json
       - name: Build private offline test installer (do not publish)
+        if: steps.source_gate.outputs.build_allowed == 'true'
+        id: build
         run: python build_release.py
       - name: Inspect native Windows artifacts with REA
+        if: steps.source_gate.outputs.build_allowed == 'true'
+        id: rea
         run: |
           & npx --yes rea-agents@6.7.0 inspect-artifact dist/FreeScribdDownloader/FreeScribdDownloader.exe --format json | Out-File -Encoding utf8 qa/rea-app.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -68,6 +126,7 @@ jobs:
           & npx --yes rea-agents@6.7.0 inspect-artifact $installer --format json | Out-File -Encoding utf8 qa/rea-installer.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify installer refuses unrelated Office folder
+        if: steps.source_gate.outputs.build_allowed == 'true'
         run: |
           $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
           $collision = Join-Path $env:RUNNER_TEMP ("FSD-Collision-" + [Guid]::NewGuid().ToString("N"))
@@ -79,6 +138,8 @@ jobs:
           '{"ok":true,"unknownOfficeFolderPreserved":true}' | Set-Content -Encoding ascii qa/installer-collision-qa.json
           Remove-Item -LiteralPath $collision -Recurse -Force
       - name: Install private build, verify offline conversion and native GUI, uninstall
+        if: steps.source_gate.outputs.build_allowed == 'true'
+        id: installed
         run: |
           $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
           $dir = Join-Path $env:RUNNER_TEMP ("FSD-Offline-QA-" + [Guid]::NewGuid().ToString("N"))
@@ -103,16 +164,51 @@ jobs:
           }
           if (-not $testOK) { throw "Installed acceptance failed" }
           '{"ok":true,"installed":true,"offline":true,"nativeClose":true,"uninstalled":true}' | Set-Content -Encoding ascii qa/installed-full-qa.json
-      - name: Evaluate live search release gate (never publish from QA)
+      - name: Evaluate strict visible-Chrome acceptance (never publish from QA)
         if: always()
+        id: final_gate
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          REA_OUTCOME: ${{ steps.rea.outcome }}
+          INSTALL_OUTCOME: ${{ steps.installed.outcome }}
         run: |
-          $sourcePath = 'qa/content-search-live-ui-source.json'
+          New-Item -ItemType Directory -Force qa | Out-Null
+          $sourcePath = 'qa/visible-chrome-source-gate.json'
           $installedPath = 'qa/content-search-live-ui-installed.json'
           $sourceOK = $false
+          $sourceCaptureOK = $false
+          $fixtureOK = $false
           $installedOK = $false
-          if (Test-Path $sourcePath) { $source = Get-Content $sourcePath -Raw | ConvertFrom-Json; $sourceOK = $source.allSitesReturnedResults -and $source.search.Count -eq 3 }
-          if (Test-Path $installedPath) { $installed = Get-Content $installedPath -Raw | ConvertFrom-Json; $installedOK = $installed.allSitesReturnedResults -and $installed.search.Count -eq 3 }
-          @{sourceAllThree=$sourceOK;installedAllThree=$installedOK;livePassed=($sourceOK -and $installedOK);releaseApproval=$false} | ConvertTo-Json | Set-Content -Encoding ascii qa/live-search-release-gate.json
+          $installedCaptureOK = $false
+          $installedFullOK = $false
+          if (Test-Path $sourcePath) {
+            $source = Get-Content $sourcePath -Raw | ConvertFrom-Json
+            $sourceOK = $source.sourceOfficialVisibleChrome -eq $true
+            $sourceCaptureOK = $source.sourceRealPlatformCapture -eq $true
+            $fixtureOK = $source.visibleFixturePassed -eq $true
+          }
+          if (Test-Path $installedPath) {
+            $installed = Get-Content $installedPath -Raw | ConvertFrom-Json
+            $installedOK = $installed.actualUI -eq $true -and $installed.installedEXE -eq $true -and $installed.os -eq 'win32' -and $installed.requestedBrowserMode -eq 'visible-chrome' -and $installed.independentIndexEnabled -eq $false -and $installed.allOfficialCataloguesReturnedResults -eq $true -and $installed.visibleChromePassed -eq $true -and @($installed.browserErrors).Count -eq 0 -and @($installed.search).Count -eq 3
+            foreach ($platform in @('scribd','slideshare','everand')) {
+              $rows = @($installed.search | Where-Object { $_.platform -eq $platform })
+              $row = $rows | Select-Object -First 1
+              $installedOK = $installedOK -and $rows.Count -eq 1 -and $row.officialPassed -eq $true -and $row.officialStatus -eq 'results' -and $row.browserMode -eq 'visible-chrome' -and $row.browserEvidence.chrome -eq $true -and $row.browserEvidence.headless -eq $false -and $row.browserEvidence.visibleWindowObserved -eq $true -and $row.browserEvidence.navigationStarted -eq $true -and $row.indexStatus -eq 'disabled' -and @($row.indexAttempts).Count -eq 0 -and $row.renderedExactMetadata -eq $true -and $row.relevantCount -gt 0
+            }
+            $installedCaptureOK = $installed.realPlatformCapturePassed -eq $true -and @($installed.capture).Count -eq 2
+            foreach ($platform in @('scribd','slideshare')) {
+              $rows = @($installed.capture | Where-Object { $_.platform -eq $platform -and $_.captureVerified -eq $true -and $_.actualAppQueue -eq $true })
+              $installedCaptureOK = $installedCaptureOK -and $rows.Count -eq 1
+            }
+          }
+          if (Test-Path 'qa/installed-full-qa.json') {
+            $full = Get-Content 'qa/installed-full-qa.json' -Raw | ConvertFrom-Json
+            $installedFullOK = $env:INSTALL_OUTCOME -eq 'success' -and $full.ok -eq $true -and $full.installed -eq $true -and $full.offline -eq $true -and $full.nativeClose -eq $true -and $full.uninstalled -eq $true
+          }
+          $buildOK = $env:BUILD_OUTCOME -eq 'success' -and $env:REA_OUTCOME -eq 'success'
+          $livePassed = $sourceOK -and $installedOK -and $sourceCaptureOK -and $installedCaptureOK -and $fixtureOK -and $buildOK -and $installedFullOK
+          @{sourceAllThree=$sourceOK;installedAllThree=$installedOK;sourceRealPlatformCapture=$sourceCaptureOK;installedRealPlatformCapture=$installedCaptureOK;visibleFixturePassed=$fixtureOK;buildAndREA=$buildOK;installedFullQA=$installedFullOK;livePassed=$livePassed;releaseApproval=$false} | ConvertTo-Json | Set-Content -Encoding ascii qa/live-search-release-gate.json
+          "acceptance_passed=$($livePassed.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - name: Preserve QA reports only (not executables)
         if: always()
         uses: actions/upload-artifact@v4
@@ -124,3 +220,7 @@ jobs:
             free-scribd-downloader/release/*.sha256
           if-no-files-found: warn
           retention-days: 5
+      - name: Hold acceptance if any required real-platform evidence is missing
+        if: always() && steps.final_gate.outputs.acceptance_passed != 'true'
+        run: |
+          throw "0.6.16 acceptance held: official search, native visible Chrome, authorized complete platform capture, build or installed QA has not all passed. No release published."

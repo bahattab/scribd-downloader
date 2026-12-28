@@ -96,3 +96,46 @@ class IndependentIndexTest(unittest.TestCase):
         self.assertEqual(row['results'][0]['availability'],'unverified')
         with self.assertRaises(Unavailable):
             parse_ddg_index(b'<form action="/anomaly.js"></form>',_ddg_url('slideshare','Research Process'),'slideshare')
+
+class VisibleChromeSearchTest(unittest.TestCase):
+    def test_visible_chrome_no_hidden_or_http_fallback(self):
+        from unittest.mock import Mock
+        renderer=Mock(return_value=None)
+        transport=Mock(side_effect=AssertionError('No official HTTP fallback in visible mode'))
+        result=search_public_content('Research Process','scribd',False,renderer=renderer,transport=transport,visible_chrome=True)
+        row=result['platforms'][0]
+        self.assertEqual(row['browserMode'],'visible-chrome')
+        self.assertEqual(row['browserStatus'],'startup-unavailable')
+        renderer.assert_called_once()
+        transport.assert_not_called()
+        self.assertEqual(result['total'],0)
+
+    def test_visible_mode_does_not_retry_after_challenge(self):
+        from unittest.mock import Mock
+        renderer=Mock(side_effect=Unavailable('Official security challenge'))
+        transport=Mock(side_effect=AssertionError('Do not retry challenge'))
+        row=search_public_content('Research Process','scribd',False,renderer=renderer,transport=transport,visible_chrome=True)['platforms'][0]
+        self.assertEqual(row['browserStatus'],'navigation-unavailable')
+        self.assertEqual(row['browserMode'],'visible-chrome')
+        renderer.assert_called_once()
+        transport.assert_not_called()
+        self.assertFalse(row['results'])
+
+    def test_visible_mode_is_real_option_not_str(self):
+        with self.assertRaises(ValueError):
+            search_public_content('Research Process','scribd',False,visible_chrome='yes')
+
+    @unittest.skipUnless(__import__('os').name=='nt','Native Windows Chrome window evidence only.')
+    def test_actual_visible_chrome_public_metadata_fixture(self):
+        from urllib.parse import quote
+        from catalogue_browser import _chrome_paths
+        from catalogue_cards import render_cards
+        if not _chrome_paths():self.skipTest('Stable Google Chrome not installed.')
+        source='data:text/html,'+quote('<html><body><a href="https://www.scribd.com/document/123/Research">Research Process</a></body></html>')
+        evidence={}
+        records=render_cards(source,lambda u:self.assertEqual(u,source),lambda rows:rows,visible=True,evidence=evidence)
+        self.assertTrue(evidence.get('visibleWindowObserved'),evidence)
+        self.assertTrue(evidence.get('chrome'),evidence)
+        self.assertFalse(evidence['headless'])
+        self.assertTrue(evidence.get('navigationStarted'),evidence)
+        self.assertEqual(records,[{'url':'https://www.scribd.com/document/123/Research','title':'Research Process'}])

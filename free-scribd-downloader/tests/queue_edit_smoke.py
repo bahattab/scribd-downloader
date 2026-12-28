@@ -25,7 +25,7 @@ import sys
 import tempfile
 import time
 import traceback
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -134,13 +134,18 @@ if ($null -eq $actual -or
 
 
 class Engine:
-    def __init__(self, args, scratch, screenshots, launch_number):
+    def __init__(self, args, scratch, screenshots, launch_number, *, preserve_profile=False):
+        self.preserve_profile = preserve_profile
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.data = scratch / "state"
         self.log = (screenshots / f"engine-{launch_number}.log").open("wb")
         env = os.environ.copy()
-        env.update(HOME=str(scratch), USERPROFILE=str(scratch))
+        # Keep the app's own data directory isolated. Live visible-Chrome QA
+        # must also preserve the genuine Windows environment so Chrome can
+        # start normally; the app allocates its own fresh Chrome profile.
+        if not preserve_profile:
+            env.update(HOME=str(scratch), USERPROFILE=str(scratch))
         cmd = [str(args.exe.resolve())] if args.exe else [sys.executable, str(ROOT / "app.py")]
         cmd += ["--data-dir", str(self.data), "--port", str(self.port), "--no-browser"]
         try:
@@ -169,14 +174,27 @@ class Engine:
     def job(self, job_id):
         return next((j for j in self.state()["jobs"] if j["id"] == job_id), None)
 
-    def await_job(self, job_id, predicate, label):
+    def await_job(self, job_id, predicate, label, timeout=40):
         def check():
             job = self.job(job_id)
             return job if job and predicate(job) else None
-        return wait_until(check, label)
+        return wait_until(check, label, timeout=timeout)
 
     def close(self):
         proc = getattr(self, "proc", None)
+        if proc is not None and proc.poll() is None and self.preserve_profile:
+            # The app owns a real browser process; allow its shutdown
+            # handler to clean up its isolated Chrome before terminating.
+            try:
+                token = self.api("/api/session")["token"]
+                request = Request(self.url + "/api/shutdown", data=b"{}",
+                                  headers={"Origin": self.url, "X-FSD-Token": token,
+                                           "Content-Type": "application/json"})
+                with OPENER.open(request, timeout=4) as response:
+                    response.read()
+                proc.wait(timeout=15)
+            except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+                pass
         if proc is not None and proc.poll() is None:
             proc.terminate()
             try:
