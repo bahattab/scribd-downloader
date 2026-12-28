@@ -7,7 +7,7 @@ does not navigate, capture, unlock, alter or print a remote viewer.
 Historical source: b643a60177f6265d70677f8f177e063d17ba3ed7
 free-scribd-downloader/upstream/scribd-downloader.py
 """
-import io
+import io, tempfile
 from pathlib import Path
 from pypdf import PdfReader, PdfWriter
 from documents import Unavailable
@@ -46,3 +46,26 @@ def merge_spooled_pages(page_files,expected,check):
         return result
     finally:
         writer.close()
+
+
+
+def reassemble_printed_pages(data,check):
+    """Reassemble the browser's already exported PDF; never acquire hidden pages."""
+    reader=PdfReader(io.BytesIO(data))
+    count=len(reader.pages)
+    if reader.is_encrypted or not 1<=count<=500:
+        raise Unavailable('Invalid browser PDF page count.')
+    if count==1:return data
+    with tempfile.TemporaryDirectory(prefix='fsd-print-spool-') as folder:
+        files=[];total=0
+        for index,page in enumerate(reader.pages,1):
+            check()
+            path=Path(folder)/f'{index:04d}.pdf'
+            with PdfWriter() as writer:
+                writer.add_page(page)
+                writer.write(path)
+            total+=path.stat().st_size
+            if total>MAX_PDF_BYTES:
+                raise Unavailable('Page spool exceeded its output limit.')
+            files.append(path)
+        return merge_spooled_pages(files,count,check)

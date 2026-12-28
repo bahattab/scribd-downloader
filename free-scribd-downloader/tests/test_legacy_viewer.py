@@ -9,6 +9,7 @@ from catalogue_browser import _browser_paths
 from documents import Unavailable
 from legacy_viewer import acquire_viewer_export, _render_normal_print, verify_anonymous_original, observe_public_viewer
 from manager import fixture_pdf, TransferManager
+from legacy_page_merge import reassemble_printed_pages
 
 URL='https://www.scribd.com/document/493650750/Research-Process'
 DOWNLOAD='https://www.scribd.com/download/493650750'
@@ -29,7 +30,7 @@ def visible_viewer_fixture_report(report=None):
     def validate(actual):
         if actual!=url:raise ValueError('The local original fixture URL changed.')
         return actual
-    pdf=_render_normal_print(url,2,CHECK,validate,evidence=info)
+    pdf=reassemble_printed_pages(_render_normal_print(url,2,CHECK,validate,evidence=info),CHECK)
     pages=PdfReader(io.BytesIO(pdf)).pages
     info['pages']=len(pages)
     info['orderedTextVerified']=(len(pages)==2 and
@@ -59,7 +60,7 @@ class LegacyViewerTest(unittest.TestCase):
         browsers=[os.environ['FSD_TEST_CHROMIUM']] if os.environ.get('FSD_TEST_CHROMIUM') else _browser_paths()
         if not browsers:self.skipTest('No browser installed for actual normal print.')
         url='data:text/html,'+quote(OWNED_HTML)
-        pdf=_render_normal_print(url,2,CHECK,lambda actual:self.assertEqual(actual,url),browsers=browsers,visible=False)
+        pdf=reassemble_printed_pages(_render_normal_print(url,2,CHECK,lambda actual:self.assertEqual(actual,url),browsers=browsers,visible=False),CHECK)
         pages=PdfReader(io.BytesIO(pdf)).pages
         self.assertEqual(len(pages),2)
         self.assertIn('Original page one',pages[0].extract_text())

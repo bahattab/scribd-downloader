@@ -147,3 +147,28 @@ class SearchNormalization(unittest.TestCase):
         row=_record('https://www.everand.com/podcast-show/414106971/TED-Talks-Daily','Listen','everand','official')
         self.assertEqual(_rank([row],'TED Talks Daily'),[row])
         self.assertEqual(_rank([dict(row,title='إِدارة')],'ادارة')[0]['title'],'إِدارة')
+
+class GooglePublicIndexTest(unittest.TestCase):
+    def test_metadata_only_fallback_and_localized_scribd(self):
+        from urllib.parse import quote
+        target='https://es.scribd.com/document/493650750/Research-Process'
+        calls=[]
+        def transport(url,*args,**kw):
+            calls.append(url);kw['url_validator'](url)
+            if 'bing.com' in url:return b'<rss><channel/></rss>','application/rss+xml','',url
+            return b'<html/>','text/html','',url
+        def renderer(url,validate,project):
+            calls.append(url);validate(url)
+            if 'google.com' not in url:raise Unavailable('Client Challenge')
+            with self.assertRaises(ValueError):validate('https://www.google.com/sorry/')
+            return project([
+                {'url':'https://www.google.com/url?q='+quote(target,safe=''),'title':'Research Process'},
+                {'url':'https://www.scribd.com/embeds/493650750','title':'Research Process'},
+                {'url':'https://www.google.com/url?q='+quote(target,safe='')+'&url=https%3A%2F%2Fevil.example','title':'Research Process'},
+                {'url':'https://evil.example/document/493650750/Research-Process','title':'Research Process'}])
+        row=search_public_content('Research Process','scribd',transport=transport,renderer=renderer,visible_chrome=True)['platforms'][0]
+        self.assertEqual(len(calls),4)
+        self.assertEqual(row['indexSource'],'Google')
+        self.assertEqual(row['officialStatus'],'unavailable')
+        self.assertEqual([r['url'] for r in row['results']],['https://www.scribd.com/document/493650750/Research-Process'])
+        self.assertEqual(row['results'][0]['availability'],'unverified')

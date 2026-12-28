@@ -132,3 +132,13 @@ class LegacyPageExportTests(unittest.TestCase):
             finally:m.close()
 
 if __name__=='__main__':unittest.main()
+
+
+class ReassembledBrowserPDFTest(unittest.TestCase):
+    def test_order_and_geometry(self):
+        from legacy_page_merge import reassemble_printed_pages
+        pdf=blank_pdf(3);merged=reassemble_printed_pages(pdf,lambda:None)
+        original=PdfReader(io.BytesIO(pdf))
+        result=PdfReader(io.BytesIO(merged))
+        self.assertEqual([list(p.mediabox) for p in original.pages],[list(p.mediabox) for p in result.pages])
+        self.assertEqual(reassemble_printed_pages(blank_pdf(),lambda:None),blank_pdf())

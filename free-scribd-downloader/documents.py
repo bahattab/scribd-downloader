@@ -94,6 +94,14 @@ def external_slideshare_url(value):
         raise ValueError('Use an external publisher download, not a platform rendering endpoint.')
     return url
 
+def explicit_slideshare_file(value):
+    """Accept only an explicitly offered, ordinary same-site file path."""
+    url=checked_url(value);p=urlsplit(url)
+    if (not slideshare_host(p.hostname) or p.query or not explicit_file(p.path)
+            or BLOCKED_ROUTE.search(unquote(p.path)) or any(x in ('.','..') for x in unquote(p.path).split('/'))):
+        raise ValueError('Not an explicit public SlideShare file.')
+    return url
+
 def public_image_url(value):
     url=checked_url(value);p=urlsplit(url);host=p.hostname or ''
     if (p.query or not re.search(r'\.(?:png|jpe?g)$',p.path,re.I) or BLOCKED_ROUTE.search(unquote(p.path))
@@ -269,15 +277,23 @@ def acquire(url,check,progress,rate=0,transport=fetch):
             try:
                 resolved=checked_url(urljoin(final,link))
                 if resolved==final:continue
-                # SlideShare's internal download and slide-rendering URLs are not
-                # public publisher files. Require an explicitly linked external file,
-                # not a platform CDN or preview URL.
+                # Only an explicit visible same-site file or external publisher
+                # link. Never synthesize a URL or use a rendering/CDN endpoint.
+                validator=checked_url
                 if platform=='SlideShare':
-                    host=urlsplit(resolved).hostname
-                    if not host or any(marker in host for marker in ('slideshare','scribd','sscdn','everand')):continue
-                    if not explicit_file(urlsplit(resolved).path) and link not in parser.explicit_downloads:continue
-                doc,mt,fn,download_final=(fetch(resolved,check,progress,rate,url_validator=external_slideshare_url) if platform=='SlideShare' and transport is fetch else transport(resolved,check,progress,rate))
-                if platform=='SlideShare' and any(marker in (urlsplit(download_final).hostname or '') for marker in ('slideshare','scribd','sscdn','everand')):continue
+                    if slideshare_host(urlsplit(resolved).hostname):
+                        if link not in parser.explicit_downloads:continue
+                        exact=explicit_slideshare_file(resolved)
+                        def validator(value):
+                            if explicit_slideshare_file(value)!=exact:
+                                raise ValueError('SlideShare file redirected away from its explicit public URL.')
+                            return exact
+                    else:
+                        validator=external_slideshare_url
+                        if not explicit_file(urlsplit(resolved).path) and link not in parser.explicit_downloads:continue
+                    validator(resolved)
+                doc,mt,fn,download_final=(fetch(resolved,check,progress,rate,url_validator=validator) if platform=='SlideShare' and transport is fetch else transport(resolved,check,progress,rate))
+                if platform=='SlideShare':validator(download_final)
                 if html_type(mt,doc):continue # login/paywall/HTML is never a file
                 kind=identify(doc,mt,fn or link)
                 return doc,kind,safe_name(fn or parser.title or title)

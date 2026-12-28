@@ -119,3 +119,23 @@ class ManagerTests(unittest.TestCase):
             self.assertIn('Free Scribd Downloader',urlopen(base).read().decode())
         finally:s.shutdown();s.server_close();thread.join()
 if __name__=='__main__':unittest.main()
+
+
+class ExplicitSlideSharePublicFileTest(unittest.TestCase):
+    def test_same_site_explicit_file_and_no_redirect(self):
+        from documents import acquire,Unavailable
+        from manager import fixture_pdf
+        source='https://www.slideshare.net/slideshow/Public-Research/999'
+        public='https://www.slideshare.net/files/public-research.pdf'
+        calls=[]
+        def transport(url,*args,**kwargs):
+            calls.append(url)
+            if url==source:
+                return b'<a download href="/files/public-research.pdf">Download PDF</a>','text/html','',url
+            return fixture_pdf(),'application/pdf','public-research.pdf',url
+        _,kind,_=acquire(source,lambda:None,lambda *_:None,transport=transport)
+        self.assertEqual(kind,'pdf');self.assertEqual(calls,[source,public])
+        def redirect(url,*args,**kwargs):
+            if url==source:return transport(url,*args,**kwargs)
+            return fixture_pdf(),'application/pdf','public-research.pdf','https://www.slideshare.net/files/different.pdf'
+        with self.assertRaises(Unavailable):acquire(source,lambda:None,lambda *_:None,transport=redirect)

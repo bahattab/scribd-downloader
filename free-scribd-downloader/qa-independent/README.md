@@ -48,3 +48,14 @@ proof of capture success, and a user-run report alone is not independent
 verification of the device identity. This build-only workflow performs no
 official search; actual live acceptance must occur outside it.
 
+
+### RC2: historical comparison and public search
+
+The historical Windows package is checksum-verified and run with its shipped offline
+self-test on a separate Windows runner. This checks the 0.5 engine, PDF write and
+bundled browser/driver, not access to Research Process. Its forced embed/style rewrite
+is not part of the ordinary visible print flow. The candidate reassembles pages from
+the browser-produced PDF in order, subject to page and size limits. The optional
+public search index can now use Bing, DuckDuckGo or Google for public result metadata
+only. A result is not proof that a file may be downloaded. The live report records
+separate catalogue, direct-file and ordinary viewer results, including Research Process.

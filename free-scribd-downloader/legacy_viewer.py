@@ -31,6 +31,7 @@ from documents import (checked_url, normalize_input_url, scribd_host, slideshare
     PUBLIC_DOWNLOAD, PublicLinks, fetch, html_type, identify, Unavailable, MAX_SIZE,
     safe_name, name_for_url, Interrupted, PublicMethodNotOffered)
 from image_discovery import parse_public_page
+from legacy_page_merge import reassemble_printed_pages
 
 STREAM_CHUNK=64*1024
 MAX_WIRE=512*1024
@@ -351,10 +352,12 @@ def acquire_viewer_export(source,check,progress,rate=0,*,renderer=None):
     evidence={}
     data=(renderer or _render_normal_print)(final,None,check,validator,evidence=evidence)
     if identify(data)!='pdf':raise Unavailable('Invalid browser print.')
-    pages=PdfReader(io.BytesIO(data)).pages
+    pages=len(PdfReader(io.BytesIO(data)).pages)
     if not pages:raise Unavailable('Empty print.')
+    data=reassemble_printed_pages(data,check)
+    if len(data)>MAX_SIZE:raise Unavailable('Reassembled PDF exceeds 50 MB.')
     return data,'pdf',name_for_url(final)+' - viewer',dict(evidence,source=final,
-        pages=len(pages),generatedSha256=hashlib.sha256(data).hexdigest(),matchedTextOrder=False)
+        pages=pages,spooledPages=pages if pages>1 else 0,generatedSha256=hashlib.sha256(data).hexdigest(),matchedTextOrder=False)
 
 def compare_after_conversion(source,data,check,rate):
     if not scribd_host(urlsplit(source).hostname):

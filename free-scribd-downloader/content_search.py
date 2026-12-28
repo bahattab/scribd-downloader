@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlsplit, urljoin, urlencode, parse_qs, unquote
 from xml.etree import ElementTree as ET
 import re, time, unicodedata
-from documents import fetch, PublicLinks, Unavailable, TemporaryFailure, Interrupted
+from documents import fetch, PublicLinks, Unavailable, TemporaryFailure, Interrupted, scribd_host
 
 SITES={'scribd':'www.scribd.com','slideshare':'www.slideshare.net','everand':'www.everand.com'}
 LIMIT=30
@@ -30,17 +30,20 @@ def _safe_https(value):
     if p.scheme!='https' or not p.hostname or p.username or p.password or p.port not in (None,443):raise ValueError('Invalid search URL.')
     return p
 
+def _platform_host(host,platform):
+    return scribd_host(host) if platform=='scribd' else host in {SITES[platform],SITES[platform][4:]}
+
 def _official_validator(value,platform,query):
     p=_safe_https(value);params=parse_qs(p.query)
     keys=('q',) if platform=='slideshare' else ('query',)
-    if p.hostname not in {SITES[platform],SITES[platform][4:]} or p.path.rstrip('/') not in ({'/search','/search/slideshow'} if platform=='slideshare' else {'/search'}) or not any(params.get(k)==[query] for k in keys):
+    if not _platform_host(p.hostname,platform) or p.path.rstrip('/') not in ({'/search','/search/slideshow'} if platform=='slideshare' else {'/search'}) or not any(params.get(k)==[query] for k in keys):
         raise ValueError('Search redirected outside the official catalogue.')
     return p._replace(fragment='').geturl()
 
 def _record(value,title,platform,provider):
     try:p=_safe_https(value)
     except (ValueError,TypeError):return None
-    if p.hostname not in {SITES[platform],SITES[platform][4:]}:return None
+    if not _platform_host(p.hostname,platform):return None
     path=p.path.rstrip('/')
     if platform=='scribd':
         m=re.fullmatch(r'/(doc|document|presentation)/([0-9]+)(?:/[^/]+)?',path,re.I)
@@ -160,6 +163,33 @@ def parse_ddg_index(payload,base,platform):
         raise Unavailable('Independent public index returned a security challenge.')
     return parser.rows
 
+def _google_url(platform,query):
+    return 'https://www.google.com/search?'+urlencode({'q':'site:'+SITES[platform][4:]+' '+query})
+
+def _google_validator(value,expected):
+    p=_safe_https(value);want=urlsplit(expected)
+    if p.hostname not in ('google.com','www.google.com') or p.path!='/search' or parse_qs(p.query).get('q')!=parse_qs(want.query).get('q'):
+        raise ValueError('Public web search redirected outside its ordinary search results.')
+    return p._replace(fragment='').geturl()
+
+def _google_rows(links,platform,query):
+    """Metadata only: no tracking redirect is followed, nor are files fetched."""
+    rows=[]
+    for link in links[:450]:
+        if not isinstance(link,dict):continue
+        try:
+            p=_safe_https(link.get('url'))
+            if p.hostname in ('google.com','www.google.com') and p.path=='/url':
+                params=parse_qs(p.query)
+                destinations=params.get('url',[])+params.get('q',[])
+                if len(destinations)!=1:continue
+                target=destinations[0]
+            else:target=p.geturl()
+            row=_record(target,link.get('title',''),platform,'web-index')
+            if row:row['indexSource']='Google';rows.append(row)
+        except (ValueError,TypeError):continue
+    return _rank(rows,query)
+
 def _terms(value):
     value=unicodedata.normalize('NFKC',value).casefold()
     value=re.sub(r'[ـً-ٰٟ]','',value).translate(str.maketrans('أإآ','ااا'))
@@ -224,10 +254,21 @@ def _one(platform,query,index,transport,renderer,visible_chrome=False,native_ren
             index_attempts.append({'provider':source,'status':status})
             if rows:
                 index_source=source;break
+        if not rows and renderer is not None:
+            expected=_google_url(platform,query)
+            try:
+                args=(expected,lambda u:_google_validator(u,expected),lambda links:_google_rows(links,platform,query))
+                rendered=renderer(*args,visible=visible_chrome,evidence={}) if native_renderer else renderer(*args)
+                rows=rendered or []
+                status='results' if rows else 'no-results' if rendered is not None else 'unavailable'
+            except (Unavailable,TemporaryFailure,Interrupted,ValueError,OSError) as exc:
+                status='unavailable';notes.append('Google public index unavailable: '+str(exc)[:160])
+            index_attempts.append({'provider':'Google','status':status})
+            if rows:index_source='Google'
         index_status='results' if rows else 'no-results' if any(a['status']=='no-results' for a in index_attempts) else 'unavailable'
     return {'platform':platform,'officialUrl':official,'officialStatus':official_status,'browserStatus':browser_status,
             'browserMode':'visible-chrome' if visible_chrome else 'background','browserEvidence':browser_evidence,
-            'indexStatus':index_status,'indexSource':index_source,'indexAttempts':index_attempts,'indexUrl':_ddg_url(platform,query) if index else None,
+            'indexStatus':index_status,'indexSource':index_source,'indexAttempts':index_attempts,'indexUrl':_google_url(platform,query) if index else None,
             'warnings':notes,'results':rows}
 
 def search_public_content(query,platform='all',index=True,*,transport=fetch,renderer=None,visible_chrome=False):

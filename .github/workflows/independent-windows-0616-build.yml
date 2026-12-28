@@ -79,9 +79,58 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  historical-baseline:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run original 0.5 shipped executable against its original local test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $out=Join-Path $env:RUNNER_TEMP 'historical-report'
+          $download=Join-Path $env:RUNNER_TEMP 'historical-download'
+          $unpacked=Join-Path $env:RUNNER_TEMP 'historical-app'
+          New-Item -ItemType Directory -Force $out,$download | Out-Null
+          $result=@{version='0.5.0-build.1';test='shipped offline PDF and bundled browser self-test';remoteDocumentTested=$false;researchProcess='not-run-with-historic-embed-and-style-rewrite';ok=$false}
+          try {
+            gh release download v0.5.0-build.1 --repo "$env:GITHUB_REPOSITORY" --pattern '*Windows-x64.zip' --pattern '*Windows-x64.zip.sha256' --dir "$download"
+            if ($LASTEXITCODE -ne 0) { throw 'Historical assets could not be downloaded.' }
+            $zip=Get-ChildItem "$download/*Windows-x64.zip" | Select-Object -First 1
+            if (-not $zip) { throw 'Historical archive not found.' }
+            $expected=((Get-Content "$($zip.FullName).sha256" -Raw).Trim() -split '\s+')[0].ToLower()
+            $actual=(Get-FileHash -Algorithm SHA256 $zip.FullName).Hash.ToLower()
+            if ($expected -ne $actual) { throw 'Historical archive checksum mismatch.' }
+            $result.zipSha256=$actual
+            Expand-Archive -Path $zip.FullName -DestinationPath $unpacked
+            $app=Get-ChildItem $unpacked -Recurse -Filter FreeScribdDownloader.exe | Select-Object -First 1
+            if (-not $app) { throw 'Historical executable not found.' }
+            $result.exeSha256=(Get-FileHash -Algorithm SHA256 $app.FullName).Hash.ToLower()
+            $selftest=Join-Path $out 'historical-self-test.json'
+            $proc=Start-Process -FilePath $app.FullName -WorkingDirectory $app.DirectoryName -ArgumentList '--self-test',('"' + $selftest + '"') -PassThru
+            if (-not $proc.WaitForExit(150000)) { Stop-Process -Id $proc.Id -Force; throw 'Historical self-test timed out.' }
+            if ($proc.ExitCode -ne 0 -or -not (Test-Path $selftest)) { throw 'Historical self-test did not complete.' }
+            $observed=Get-Content $selftest -Raw | ConvertFrom-Json
+            if (-not $observed.ok -or -not $observed.worker_and_browser) { throw 'Historical self-test reported failure.' }
+            $result.ok=$true
+            & npx --yes rea-agents@6.7.0 inspect-artifact $app.FullName --format json | Out-File -Encoding utf8 "$out/historical-rea.json"
+            $result.reaExit=$LASTEXITCODE
+          } catch {
+            $result.error=$_.Exception.Message
+          } finally {
+            $result | ConvertTo-Json | Set-Content -Encoding utf8 "$out/historical-baseline.json"
+          }
+          Get-Content "$out/historical-baseline.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-050-baseline
+          path: ${{ runner.temp }}/historical-report/
+          if-no-files-found: error
   publish-preview:
-    if: github.ref == 'refs/heads/qa/independent-windows-0616' && github.event.head_commit.message == 'Preview 0.6.16-rc.1 - browser-first printing and search fixes'
-    needs: package
+    if: github.ref == 'refs/heads/qa/independent-windows-0616' && github.event.head_commit.message == 'Preview 0.6.16-rc.2 - history and public search'
+    needs: [package, historical-baseline]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -91,10 +140,14 @@ jobs:
         with:
           name: 0.6.16-independent-Windows-QA-only
           path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: historical-050-baseline
+          path: candidate
       - name: Publish one explicitly marked preview without moving latest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd candidate
           tr -d "\r" < Free-Scribd-Downloader-0.6.16-Windows-QA-Setup.exe.sha256 | sha256sum --check -
-          gh release create v0.6.16-rc.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Free Scribd Downloader 0.6.16 RC1 — Windows QA' --notes 'Experimental. Browser printing may be partial or unavailable. Original comparison runs after conversion. Live website support is unverified. See live-observations.json for individual results. Use the separate QA folder. This does not replace the stable release.' Free-Scribd-Downloader-0.6.16-Windows-QA-Setup.exe* README.md ui-acquisition-modes.json live-observations.json build-identity.json Start-Independent-QA.cmd
+          gh release create v0.6.16-rc.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Free Scribd Downloader 0.6.16 RC2 — Windows QA' --notes 'Experimental Windows QA. Ordered reassembly of normal browser printing, public site metadata search via optional independent indexes, and explicit public files. Historical self-test is an offline baseline, not a historical site download. See the live and historical JSON reports for observed results. Browser printing may be partial or unavailable. This does not replace the stable release.' Free-Scribd-Downloader-0.6.16-Windows-QA-Setup.exe* README.md ui-acquisition-modes.json live-observations.json build-identity.json Start-Independent-QA.cmd historical-baseline.json
