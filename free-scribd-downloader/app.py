@@ -10,7 +10,7 @@ from browser_handoff import BrowserHandoffs, extension_origin
 from clipboard_links import windows_clipboard_links, watch_clipboard
 from desktop_runtime import (RUNTIME_FILE, RuntimeLog, desktop_evidence, notify,
                              prepare_stdio, prove, verified_endpoint, write_endpoint, raise_clipboard_window)
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.14'
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.15'
 
 def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
     token=secrets.token_urlsafe(32)
@@ -91,8 +91,8 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
                 else:
                     if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('JSON required.')
                     v=json.loads(self.body(1200000 if p=='/api/image-urls' else 800000 if p=='/api/action' else 250000));
-                    if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False))
-                    elif p=='/api/image-urls':result=manager.add_image_urls(v.get('urls'),v.get('title'),v.get('folder',''),v.get('authorized'),v.get('paused',False),v.get('expectedPages'))
+                    if p=='/api/add':result=manager.add(v.get('urls'),v.get('formats'),v.get('category',''),v.get('folder',''),v.get('authorized'),v.get('paused',False),official=v.get('official',False),image_ocr=v.get('imageOcr'))
+                    elif p=='/api/image-urls':result=manager.add_image_urls(v.get('urls'),v.get('title'),v.get('folder',''),v.get('authorized'),v.get('paused',False),v.get('expectedPages'),v.get('ocr'),v.get('formats'))
                     elif p=='/api/edit-job':result=manager.edit_job(v)
                     elif p=='/api/clipboard-links':
                         if v!={}:raise ValueError('Invalid clipboard-link request.')

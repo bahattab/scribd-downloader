@@ -10,7 +10,9 @@ from discovery import DiscoveryUnavailable
 from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES, norm as podcast_norm
 from podcast_search import search_podcasts, resolve_search_result
 from clipboard_links import public_input_url
-from remote_images import normalize_image_urls, acquire_image_pdf
+from remote_images import normalize_image_urls, acquire_image_pdf, acquire_image_ocr
+from image_discovery import image_source_url, discover_image_pages
+from ocr_pipeline import OCR_LANGUAGES
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -109,29 +111,30 @@ class TransferManager:
                    and set(j['formats'])==set(formats)
                    and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'}
                    for j in self.jobs)
-    def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False):
+    def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False,image_ocr=None):
         if authorized is not True:raise ValueError('Confirm permission to download or convert these files.')
         if not isinstance(formats,list) or not formats or any(f not in FORMATS for f in formats):raise ValueError('Choose PDF, DOCX, or TXT.')
         formats=list(dict.fromkeys(formats)); category=category_name(category)
-        if type(official) is not bool or (local and official):raise ValueError('Invalid source mode.')
+        if type(official) is not bool or (local and official) or (image_ocr is not None and (local or official or not isinstance(image_ocr,str) or image_ocr not in OCR_LANGUAGES)):raise ValueError('Invalid source mode or OCR language.')
         if local:
             sources=[local[0]]; title=safe_name(local[0]);kind=identify(local[1],filename=local[0])
         else:
             if not isinstance(urls,list) or not 1<=len(urls)<=100:raise ValueError('Enter 1–100 URLs per batch.')
-            sources=list(dict.fromkeys(normalize_input_url(x) for x in urls))
-        source_type='local' if local else 'official' if official else 'url'
+            sources=list(dict.fromkeys((image_source_url if image_ocr else normalize_input_url)(x) for x in urls))
+        source_type='local' if local else 'official' if official else 'image_auto' if image_ocr else 'url'
         # Validate the entire batch before modifying the queue.
         specs={url:request_for(url) for url in sources} if official else {}
         staged=[];duplicates=0
         with self.lock:
             dest=existing_folder(folder or self.settings['folder'])
             for url in sources:
-                if not local and (self.duplicate_document(url,source_type,formats,specs.get(url))
+                if not local and ((any(j['sourceType']=='image_auto' and j['source']==url and j.get('ocrLanguage')==image_ocr and set(j['formats'])==set(formats) and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs) if image_ocr else self.duplicate_document(url,source_type,formats,specs.get(url)))
                                   or (official and any(j['official']['id']==specs[url]['id'] for j in staged))):duplicates+=1;continue
                 id=uuid.uuid4().hex; title=safe_name(url) if local else name_for_url(url)
                 j={'id':id,'source':url,'sourceType':source_type,'title':title,'formats':formats,'category':category,'folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[], 'formatErrors':{},'logs':[],'retryAt':0}
                 if official:
                     j.update(title=specs[url]['title']+(' - Official edition' if specs[url]['url'] else ' - Official search'),official=specs[url],identityVerified=False,candidates=[])
+                if image_ocr:j['ocrLanguage']=image_ocr
                 if local:
                     j['kind']=kind
                 staged.append(j)
@@ -259,18 +262,23 @@ class TransferManager:
                     del self.jobs[start:];self.logs=old_logs;self.settings=old_settings
                     raise
         return {'ids':[j['id'] for j in staged],'duplicates':duplicates}
-    def add_image_urls(self,urls,title,folder,authorized,paused=False,expected=None):
+    def add_image_urls(self,urls,title,folder,authorized,paused=False,expected=None,ocr=None,formats=None):
         if authorized is not True:raise ValueError('Confirm that you own or have permission to use these images.')
         if type(paused) is not bool:raise ValueError('Invalid paused state.')
         pages=normalize_image_urls(urls,expected)
+        if ocr is not None and (not isinstance(ocr,str) or ocr not in OCR_LANGUAGES):raise ValueError('Invalid OCR language.')
+        formats=['pdf'] if formats is None else formats
+        if not isinstance(formats,list) or not formats or any(not isinstance(f,str) or f not in (FORMATS if ocr else {'pdf'}) for f in formats):raise ValueError('Choose valid image output formats.')
+        formats=list(dict.fromkeys(formats))
         if not isinstance(title,str) or not title.strip() or len(title)>110:raise ValueError('Enter a valid non-empty file title.')
         with self.lock:
             dest=existing_folder(folder or self.settings['folder'])
-            if any(j['sourceType']=='imageurls' and j.get('imageUrls')==pages and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):
+            if any(j['sourceType']=='imageurls' and j.get('imageUrls')==pages and j.get('ocrLanguage')==ocr and set(j['formats'])==set(formats) and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):
                 return {'ids':[],'duplicates':1}
             if len(self.jobs)>=MAX_QUEUE_HISTORY:raise ValueError('Queue history capacity is 20,000; remove old records.')
             id=uuid.uuid4().hex
-            job={'id':id,'source':pages[0],'sourceType':'imageurls','imageUrls':pages,'expectedPages':len(pages),'title':safe_name(title),'customTitle':True,'formats':['pdf'],'category':'Image pages','folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[],'formatErrors':{},'logs':[],'retryAt':0}
+            job={'id':id,'source':pages[0],'sourceType':'imageurls','imageUrls':pages,'expectedPages':len(pages),'title':safe_name(title),'customTitle':True,'formats':formats,'category':'Image pages','folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[],'formatErrors':{},'logs':[],'retryAt':0}
+            if ocr:job['ocrLanguage']=ocr
             old_logs=self.logs;old_settings=self.settings
             try:
                 self.jobs.append(job);self.logs=list(old_logs);self.log(job,'Added authorized public image pages: '+str(len(pages)));self.remember_folder(dest);self.remember_category('Image pages');self.save()
@@ -302,7 +310,7 @@ class TransferManager:
                 job['folder']=existing_folder(values['folder'])
             if 'formats' in values and values['formats']!=job['formats']:
                 formats=values['formats']
-                allowed={'mp3'} if source_type=='podcast' else {'pdf'} if source_type=='imageurls' else FORMATS
+                allowed={'mp3'} if source_type=='podcast' else {'pdf'} if source_type=='imageurls' and not job.get('ocrLanguage') else FORMATS
                 if not isinstance(formats,list) or not formats or any(not isinstance(f,str) or f not in allowed for f in formats):
                     raise ValueError('Choose valid output formats.')
                 job['formats']=list(dict.fromkeys(formats))
@@ -422,15 +430,30 @@ class TransferManager:
             check()
             with self.lock:check();j.update(**kw)
         def progress(n,total,speed):update(status='Downloading',bytes=n,total=total,speed=round(speed),progress=round(min(85,85*n/total)) if total else None)
-        status='Failed';message=''
+        status='Failed';message='';ocr_text=None
         try:
             if j['sourceType']=='local':
                 data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
-            elif j['sourceType']=='imageurls':
+            elif j['sourceType'] in {'imageurls','image_auto'}:
+                spec=None
+                if j['sourceType']=='image_auto':
+                    spec=discover_image_pages(j['source'],check)
+                    if not spec.get('countVerified'):raise Unavailable('Page count or order could not be verified.')
+                    pages=normalize_image_urls(spec['urls'],spec['pageCount'])
+                    if j['outputs'] and j.get('imageUrls')!=pages:raise Unavailable('Discovered image links changed since earlier output.')
+                    update(imageUrls=pages,expectedPages=len(pages),imageSource=spec['source'],imageCountVerified=True)
+                    title=spec['title']
+                else:pages=j['imageUrls'];title=j['title']
                 def image_progress(n,total,speed):
                     update(status='Downloading',progress=round(85*n/total),speed=round(speed),message=f'Image pages validated: {n}/{total}.')
-                data=acquire_image_pdf(j['imageUrls'],check,image_progress,self.settings['rate']);kind='pdf';title=j['title']
-                with self.lock:self.log(j,'Verified and merged '+str(j['expectedPages'])+' ordered image pages');self.save()
+                if j.get('ocrLanguage'):
+                    data,ocr_text,evidence=acquire_image_ocr(pages,check,image_progress,self.settings['rate'],j['ocrLanguage'])
+                    if j['outputs'] and j.get('ocrEvidence',{}).get('imageSha256')!=evidence['imageSha256']:raise Unavailable('Image bytes changed since earlier output.')
+                    if any(f in {'docx','txt'} for f in j['formats']) and not ocr_text.strip():raise Unavailable('OCR recognized no text; no empty TXT or DOCX was saved.')
+                    update(ocrEvidence=evidence)
+                else:data=acquire_image_pdf(pages,check,image_progress,self.settings['rate'])
+                kind='pdf'
+                with self.lock:self.log(j,'Verified and merged '+str(len(pages))+' ordered image pages'+(' with OCR' if ocr_text is not None else ''));self.save()
             elif j['sourceType']=='podcast':
                 data,spec=acquire_episode(j['podcast'],check,progress,self.settings['rate'])
                 kind='mp3';title=safe_name(spec['title'])
@@ -451,7 +474,7 @@ class TransferManager:
                 check()
                 if any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']):continue
                 try:
-                    converted=convert(data,kind,fmt,check);path=save_unique(j['folder'],title,fmt,converted,check,max_size=MAX_AUDIO_BYTES if fmt=='mp3' else MAX_SIZE)
+                    converted=convert(ocr_text.encode('utf-8-sig'),'txt',fmt,check) if ocr_text is not None and fmt in {'docx','txt'} else convert(data,kind,fmt,check);path=save_unique(j['folder'],title,fmt,converted,check,max_size=MAX_AUDIO_BYTES if fmt=='mp3' else MAX_SIZE)
                     with self.lock:
                         j['outputs']=[x for x in j['outputs'] if x['format']!=fmt]+[{'format':fmt,'path':path,'bytes':len(converted)}];self.log(j,'Saved '+Path(path).name);self.save()
                 except Interrupted:raise
@@ -478,7 +501,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.14','officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.15','officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             j=next((j for j in self.jobs if j['id']==id),None)

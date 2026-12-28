@@ -1,3 +1,7 @@
+# 0.6.15 verification scope
+
+Required gates: source unit tests (including real local OCR, English and Arabic models present), real anonymous public project-owned HTML index and reverse-ordered numbered PNG pages (English and Arabic), validation of searchable PDFs and recognized text sidecars in DOCX/TXT; refusal of a missing page; installed Windows GUI test using only the index URL; previously published 0.6.14 image-only, clipboard, category and platform regression checks; REA packaged-app/installer artifact inspection, installation and uninstall. Platform direct-discovery probes are reported separately; failure or absence of a public complete index is not claimed as successful platform download. The independent test images are not representations of any protected viewer or book.
+
 # 0.6.14 verification scope
 
 New image-page tests validate byte decoding, order, expected count, source and redirect boundaries, no incomplete output, actual public HTTPS PNG/JPEG on original project-owned fixtures, and installed image-dialog submission. They do not claim full Scribd/SlideShare file availability. The browser extension projection is tested against a synthetic public-anchor fixture, not a live platform download.

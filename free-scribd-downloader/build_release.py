@@ -84,6 +84,42 @@ def build_app(work: Path) -> Path:
     return executable
 
 
+def include_ocr_runtime(appdir: Path) -> None:
+    """Bundle the pinned runtime prepared by build/prepare_ocr.ps1."""
+    if not WINDOWS:
+        return
+    source = ROOT / "build" / "ocr-runtime"
+    required = (
+        "tesseract.exe", "tessdata/eng.traineddata", "tessdata/ara.traineddata",
+        "tessdata/configs/pdf", "tessdata/configs/txt",
+        "LICENSE-tesseract.txt", "LICENSE-tessdata_fast.txt", "OCR-PROVENANCE.txt",
+    )
+    if any(not (source / file).is_file() for file in required):
+        raise RuntimeError("Run build/prepare_ocr.ps1 to prepare the verified English/Arabic OCR runtime.")
+    # Re-check the pinned model identities before packaging, even when a
+    # developer reruns the builder using an existing prepared directory.
+    expected_blobs = {
+        "eng.traineddata": "bbef4675053b5b468cdb477053e28b1c698ba08e",
+        "ara.traineddata": "c8d129c67821c1592cac46836686b057ecc203dc",
+    }
+    for name, expected in expected_blobs.items():
+        content = (source / "tessdata" / name).read_bytes()
+        blob = hashlib.sha1(f"blob {len(content)}\0".encode("ascii") + content).hexdigest()
+        if blob != expected:
+            raise RuntimeError(f"Prepared OCR model identity mismatch: {name}")
+    destination = appdir / "ocr"
+    shutil.copytree(source, destination, dirs_exist_ok=True)
+    exe = destination / "tesseract.exe"
+    data = destination / "tessdata"
+    output = subprocess.run(
+        [str(exe), "--list-langs", "--tessdata-dir", str(data)],
+        cwd=destination, capture_output=True, text=True, check=True, timeout=30,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if not {"eng", "ara"} <= set(output.stdout.splitlines()):
+        raise RuntimeError("The packaged OCR runtime does not provide both required languages.")
+
+
 def verify_app(executable: Path, report: Path) -> None:
     # The application creates an isolated queue for this test; the report
     # must indicate success and the frozen process must exit successfully.
@@ -158,6 +194,7 @@ def build() -> None:
         stage.mkdir()
         executable = build_app(work)
         report = stage / f"{PRODUCT}-{target}-self-test.json"
+        include_ocr_runtime(executable.parent)
         verify_app(executable, report)
         include_documentation(executable.parent)
 

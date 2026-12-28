@@ -24,3 +24,6 @@ Up to 200 successfully used category names are stored locally with queue setting
 
 ## Public Link Companion (0.6.14)
 The optional extension adds clipboardWrite only to transfer public references or user-selected visible explicit external download links, after a click. It does not read the clipboard, request broad site access or extract hidden content. The native desktop monitor opens review, never auto-submits.
+
+## Automatic numbered image index and OCR (0.6.15)
+The opt-in mode connects to the supplied anonymous public document/index URL and only fetches explicitly offered, numbered external PNG/JPEG downloads after validating the declared total. The source, ordered public URLs, count, and page-byte fingerprint are stored in local queue history. No reader tokens, cookies, viewer internals or challenge bypass are used. Tesseract runs offline in the local application; temporary page images, PDFs and OCR text are deleted after processing. Text and final files are stored at the chosen destination. The application does not transmit recognized text to another service.

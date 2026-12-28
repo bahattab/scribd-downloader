@@ -12,7 +12,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: free-scribd-downloader
@@ -32,6 +32,11 @@ jobs:
             choco install innosetup --yes --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      - name: Prepare pinned offline English and Arabic OCR runtime (required)
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_ocr.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from ocr_pipeline import ocr_available; assert ocr_available('eng+ara')"
       - name: Source tests
         run: |
           python -m unittest discover -s tests -v
@@ -63,6 +68,15 @@ jobs:
         run: python tests/media_live.py --report qa/media-live.json
       - name: Verify real public ordered PNG/JPEG PDF and missing page rejection (required)
         run: python tests/remote_images_live.py --commit ${{ github.sha }} --report qa/remote-images-live.json
+      - name: Verify real automatic public image discovery and English/Arabic OCR (required)
+        run: |
+          for ($i=1; $i -le 3; $i++) {
+            python tests/auto_image_ocr_live.py --commit ${{ github.sha }} --report qa/auto-image-ocr-live.json
+            if ($LASTEXITCODE -eq 0) { break }
+            Copy-Item qa/auto-image-ocr-live.json "qa/auto-image-ocr-live-attempt-$i.json"
+            if ($i -eq 3) { exit 1 }
+            Start-Sleep -Seconds 5
+          }
       - name: Verify uncatalogued Everand public RSS and complete-archive download (required)
         run: python tests/everand_live.py --report qa/everand-live.json --har qa/everand-live.har
       - name: Observe direct anonymous Everand catalogue pages and multilingual search
@@ -74,13 +88,13 @@ jobs:
         run: python tests/browser_handoff_live.py --report qa/browser-handoff-live.json --har qa/browser-handoff-live.har
       - name: Build portable and installer EXE
         run: python build_release.py
-      - name: Inspect compiled Windows artifact using REA
-        continue-on-error: true
+      - name: Inspect compiled Windows artifact using REA (required)
         run: |
           & npx --yes rea-agents@6.7.0 inspect-artifact dist/FreeScribdDownloader/FreeScribdDownloader.exe --format json | Out-File -Encoding utf8 qa/rea-app.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installer = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
           & npx --yes rea-agents@6.7.0 inspect-artifact $installer --format json | Out-File -Encoding utf8 qa/rea-installer.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Inspect redacted Scribd browser network observation with REA
         continue-on-error: true
         run: |
@@ -140,6 +154,8 @@ jobs:
           python tests/category_combobox_smoke.py --exe "$exe" --report qa/category-combobox-smoke.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/remote_images_ui_smoke.py --exe "$exe" --commit ${{ github.sha }} --report qa/remote-images-ui.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/auto_image_ocr_ui.py --exe "$exe" --commit ${{ github.sha }} --report qa/auto-image-ocr-ui.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_smoke.py --exe "$exe" --screenshots qa/browser
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -203,6 +219,15 @@ jobs:
           assert json.loads(Path("qa/queue-edit-smoke.json").read_text())["ok"] is True
           assert json.loads(Path("qa/remote-images-live.json").read_text())["ok"] is True
           assert json.loads(Path("qa/remote-images-ui.json").read_text())["ok"] is True
+          assert json.loads(Path("qa/auto-image-ocr-live.json").read_text(encoding="utf-8-sig"))["ok"] is True
+          assert json.loads(Path("qa/auto-image-ocr-ui.json").read_text(encoding="utf-8-sig"))["ok"] is True
+          for report_name, pattern in (("rea-app.json",None),("rea-installer.json","*-Windows-Setup.exe")):
+              evidence=json.loads(Path("qa",report_name).read_text(encoding="utf-8-sig"))
+              assert evidence["operation"]=="inspect_artifact" and evidence["subject"]["digest"]["sha256"]
+              if pattern:
+                  import hashlib
+                  installer=next(Path("release").glob(pattern))
+                  assert hashlib.sha256(installer.read_bytes()).hexdigest()==evidence["subject"]["digest"]["sha256"]
           category=json.loads(Path("qa/category-combobox-smoke.json").read_text())
           assert category["ok"] and category["persistentHistory"] and category["noRemoteAcquisition"]
           clipboard=json.loads(Path("qa/clipboard-watch-smoke.json").read_text())
@@ -249,6 +274,7 @@ jobs:
           notes+="\n0.6.13: default-on Windows clipboard change detection while the application UI is open. Copy recognizable supported document links or Everand podcast/feed URLs to open the appropriate review dialog automatically, without Add Links or pasting. No automatic acquisition. Duplicates suppressed; other open dialogs defer review, manual drafts are preserved, opt-out persists across restart. Attempts to restore the desktop window are subject to Windows foreground policy. Real installed EXE and native OS clipboard tests passed; see clipboard-watch-smoke.json and screenshots.\n"
           notes+="\n0.6.14: editable category drop-down in Add, Edit, and bulk selection. Choose an existing category or type a new name; mouse and keyboard selection, English/Arabic names, local persistent history up to 200 successfully used names plus active categories. Installed GUI smoke verifies creation, filtering, bulk reassignment, removal and restart. See category-combobox-smoke.json and screenshots.\n"
           notes+="\n0.6.14 also: authorized direct publisher PNG/JPEG page links (1–500), ordered image-only PDF; optional expected page count; no PDF saved if any requested page fails. Actual HTTPS tests use original project-owned fixtures, not protected platform viewer pages. Browser companion 1.1.0 copies supported public references and explicitly offered file links. See remote-images-live.json and remote-images-ui.json.\n"
+          notes+="\n0.6.15: Auto-discover explicitly downloadable numbered public PNG/JPEG pages from a regular Scribd/SlideShare document or a declared public publisher HTML image index. Requires all numbered links and a consistent declared total; never uses restricted viewer assets, hidden scripts, or challenge bypass. Offline English/Arabic Tesseract OCR yields searchable PDF and text-sidecar-based DOCX/TXT. Live tests use original project-owned public images with reverse-order anchors, actual network transfers and recognition, plus installed EXE GUI acceptance. Actual platform availability is separately reported; arbitrary Scribd/SlideShare originals are not guaranteed. See auto-image-ocr-live.json and auto-image-ocr-ui.json.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
@@ -274,6 +300,10 @@ jobs:
           test ! -f qa/rea-app.json || cp qa/rea-app.json release/
           test ! -f qa/rea-installer.json || cp qa/rea-installer.json release/
           cp qa/browser-handoff-live.json release/
+          cp qa/auto-image-ocr-live.json release/
+          cp qa/auto-image-ocr-ui.json release/
+          cp qa/auto-image-ocr-ui-screenshots/01-auto-ocr-input.png release/auto-ocr-01-input.png
+          cp qa/auto-image-ocr-ui-screenshots/02-auto-ocr-completed.png release/auto-ocr-02-completed.png
           cp qa/remote-images-live.json release/
           cp qa/remote-images-ui.json release/
           cp qa/remote-images-ui-screenshots/01-ordered-images.png release/remote-images-01-ordered.png

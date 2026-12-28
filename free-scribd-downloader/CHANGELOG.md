@@ -1,3 +1,10 @@
+# 0.6.15
+
+- Add Links: optional automatic discovery of explicitly downloadable, numbered public image pages from ordinary Scribd/SlideShare document HTML or public publisher HTML index. Strict declared-count, order, duplicate, source, access, and redirect checks.
+- Local Tesseract OCR (English, Arabic, or bilingual) for discovered images and manually supplied public image links. Searchable PDF, recognized UTF-8 text and DOCX. All pages validated before any output; reject empty text-only output. Preserve original bytes fingerprint to reject changed-source partial retries.
+- Windows bundled OCR runtime and model provenance checks; independent actual project-owned HTTP fixture download, OCR and installed GUI tests. No guarantee that any particular platform document exposes permitted downloadable images.
+- All existing clipboard, category, document, and podcast workflows retained.
+
 # 0.6.14
 
 - Ordered direct public PNG/JPEG image-page acquisition and image-only PDF merge (1–500 links), optional expected count, all-or-nothing requested pages, per-page progress, native clipboard review, no restricted source capture.
