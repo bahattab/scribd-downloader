@@ -1,0 +1,28 @@
+name: RC2 early Windows live observations
+on:
+  push:
+    branches: [qa/rc2-live-observations]
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: free-scribd-downloader
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install runtime test dependencies
+        run: python -m pip install -r requirements.txt "mutagen>=1.47,<2" "playwright>=1.50,<2"
+      - name: Observe actual public metadata and ordinary downloads
+        run: python tests/viewer_live_0616.py live-early.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc2-early-live-observations
+          path: free-scribd-downloader/live-early.json
+          if-no-files-found: warn
