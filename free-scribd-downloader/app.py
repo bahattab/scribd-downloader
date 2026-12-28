@@ -12,7 +12,7 @@ from catalogue_browser import stop_owned_catalogue_browsers
 from clipboard_links import windows_clipboard_links, watch_clipboard
 from desktop_runtime import (RUNTIME_FILE, RuntimeLog, DesktopLeases, desktop_evidence, notify,
                              prepare_stdio, prove, verified_endpoint, write_endpoint, raise_clipboard_window)
-ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.15'
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent));VERSION='0.6.16'
 
 def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
     token=secrets.token_urlsafe(32)

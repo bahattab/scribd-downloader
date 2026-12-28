@@ -1,5 +1,5 @@
 """Read visible metadata from an ordinary public catalogue in a temporary browser."""
-import http.client, os, subprocess, tempfile, time
+import http.client, os, subprocess, tempfile, time, threading
 from pathlib import Path
 from websockets.sync.client import connect
 from websockets.exceptions import WebSocketException
@@ -19,28 +19,51 @@ _VISIBLE=r"""(() => {
  return {url:location.href,blocked,ready:document.readyState,links};
 })()"""
 
-def render_cards(url,validate,project,*,browsers=None):
-    available=_browser_paths() if browsers is None else browsers
-    if not available:return None
-    deadline=time.monotonic()+25
+_STARTUP_LOCK=threading.Lock()
+
+class _SearchPageCDP(_PageCDP):
+    def __init__(self,ws,end,validate):
+        super().__init__(ws,end);self.validate=validate
+    def _event(self,event):
+        # Only retain status of the validated public search document, never
+        # content or network headers. The Everand-only matcher in _PageCDP
+        # expects a different URL representation.
+        if event.get('method')!='Network.responseReceived':return
+        params=event.get('params',{})
+        if not isinstance(params,dict) or params.get('type')!='Document':return
+        response=params.get('response',{})
+        if not isinstance(response,dict):return
+        try:
+            self.validate(response.get('url'))
+            status=response.get('status')
+            if type(status) in (int,float) and 100<=status<=599:self.http_status=int(status)
+        except (ValueError,TypeError,OverflowError,AssertionError):pass
+
+
+def _attempt(browser,url,validate,project):
     with tempfile.TemporaryDirectory(prefix='fsd-content-search-',ignore_cleanup_errors=True) as name:
         profile=Path(name)/'profile';proc=None;navigated=False
         try:
             flags=({'creationflags':getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)|getattr(subprocess,'CREATE_NO_WINDOW',0)} if os.name=='nt' else {'start_new_session':True})
-            proc=_start_owned_browser(_browser_args(available[0],profile,False),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
-            ws_url=None;startup=time.monotonic()+8
-            while proc.poll() is None and time.monotonic()<startup:
-                port=_port_from_profile(profile)
-                if port:
-                    try:ws_url=_local_page_socket(port,.6)
-                    except (OSError,http.client.HTTPException,ValueError):pass
-                    if ws_url:break
-                time.sleep(.15)
-            if not ws_url:return None
+            # Serialise only process startup, not catalogue navigation. Never
+            # retry a site after a challenge or a navigation attempt.
+            with _STARTUP_LOCK:
+                proc=_start_owned_browser(_browser_args(browser,profile,False),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
+                ws_url=None;startup=time.monotonic()+12
+                while proc.poll() is None and time.monotonic()<startup:
+                    port=_port_from_profile(profile)
+                    if port:
+                        try:ws_url=_local_page_socket(port,.6)
+                        except (OSError,http.client.HTTPException,ValueError):pass
+                        if ws_url:break
+                    time.sleep(.15)
+                if not ws_url:return None
+            deadline=time.monotonic()+25
             with connect(ws_url,proxy=None,compression=None,max_size=2*1024*1024,open_timeout=2,close_timeout=.2,ping_interval=None) as ws:
-                page=_PageCDP(ws,deadline)
+                page=_SearchPageCDP(ws,deadline,validate)
                 try:
                     navigated=True
+                    page.command('Network.enable',seconds=2)
                     try:nav=page.command('Page.navigate',{'url':url},seconds=8)
                     except TimeoutError:nav={}
                     if nav.get('errorText'):raise Unavailable('Ordinary public search navigation did not load.')
@@ -48,8 +71,9 @@ def render_cards(url,validate,project,*,browsers=None):
                         js=page.command('Runtime.evaluate',{'expression':_VISIBLE,'returnByValue':True},seconds=2)
                         val=js.get('result',{}).get('value',{})
                         if val.get('url')=='about:blank':time.sleep(.25);continue
+                        if val.get('blocked') or page.http_status in (401,403,429,451):
+                            raise Unavailable('Official search displayed a challenge or access restriction; stopped.')
                         validate(val.get('url'))
-                        if val.get('blocked'):raise Unavailable('Official search displayed a challenge; stopped.')
                         rows=project(val.get('links',[]))
                         if rows:return rows
                         time.sleep(.5)
@@ -63,3 +87,12 @@ def render_cards(url,validate,project,*,browsers=None):
             return None
         finally:
             if proc is not None:_release_owned_browser(proc)
+
+def render_cards(url,validate,project,*,browsers=None):
+    available=_browser_paths() if browsers is None else browsers
+    # A second installed browser is tried only when the first could not start
+    # and no site navigation occurred. No challenge retries or identity changes.
+    for browser in available[:2]:
+        result=_attempt(browser,url,validate,project)
+        if result is not None:return result
+    return None

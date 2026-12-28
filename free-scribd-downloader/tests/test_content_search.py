@@ -70,3 +70,29 @@ class OfficialBrowserPreferenceTest(unittest.TestCase):
             return project([{'url':'https://www.scribd.com/document/493650750/Research-Process','title':'8 Stages of the Research Process'}])
         result=search_public_content('Research Process','scribd',False,transport=forbidden,renderer=mock_browser)
         self.assertEqual(result['total'],1)
+
+class IndependentIndexTest(unittest.TestCase):
+    def test_ddg_html_alternative_source_and_redirect(self):
+        from urllib.parse import quote
+        from content_search import parse_ddg_index,_ddg_url
+        good='https://www.slideshare.net/slideshow/research-process/123'
+        malicious='https://evil.example/slideshow/research-process/777'
+        payload=('<title>Research Process at DuckDuckGo</title>'
+                 '<a class="result__a" href="//duckduckgo.com/l/?uddg='+quote(good,safe='')+'">Research Process</a>'
+                 '<a class="result__a" href="'+malicious+'">Research Process</a>'
+                 '<a href="'+good+'">Unrelated navigation</a>').encode()
+        calls=[]
+        def transport(url,*args,**kwargs):
+            calls.append(url);kwargs['url_validator'](url)
+            if 'slideshare.net' in urlsplit(url).hostname:raise Unavailable('Client Challenge')
+            if 'bing.com' in url:return b'<rss><channel/></rss>','application/rss+xml','',url
+            return payload,'text/html','',url
+        result=search_public_content('Research Process','slideshare',transport=transport)
+        row=result['platforms'][0]
+        self.assertEqual(len(calls),3)
+        self.assertEqual(row['indexSource'],'DuckDuckGo')
+        self.assertEqual(row['officialStatus'],'unavailable')
+        self.assertEqual([r['url'] for r in row['results']],[good])
+        self.assertEqual(row['results'][0]['availability'],'unverified')
+        with self.assertRaises(Unavailable):
+            parse_ddg_index(b'<form action="/anomaly.js"></form>',_ddg_url('slideshare','Research Process'),'slideshare')

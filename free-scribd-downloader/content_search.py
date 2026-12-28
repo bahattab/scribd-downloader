@@ -108,8 +108,53 @@ def parse_index(payload,platform):
     if root.tag!='rss':raise Unavailable('Public index did not return RSS search results.')
     for item in root.findall('./channel/item')[:100]:
         row=_record(item.findtext('link',''),item.findtext('title',''),platform,'web-index')
-        if row:rows.append(row)
+        if row:row['indexSource']='Bing';rows.append(row)
     return rows
+
+def _ddg_url(platform,query):
+    return 'https://html.duckduckgo.com/html/?'+urlencode({'q':'site:'+SITES[platform][4:]+' '+query})
+
+def _ddg_validator(value,expected):
+    p=_safe_https(value);want=urlsplit(expected)
+    if p.hostname!='html.duckduckgo.com' or p.path.rstrip('/')!='/html' or parse_qs(p.query)!=parse_qs(want.query):
+        raise ValueError('Public index redirected to an unexpected destination.')
+    return p._replace(fragment='').geturl()
+
+class _PublicIndexCards(HTMLParser):
+    """Project only visible search-result anchors from DDG's public HTML UI."""
+    def __init__(self,base,platform):
+        super().__init__(convert_charrefs=True);self.base=base;self.platform=platform;self.active=None;self.rows=[];self.title=False;self.page_title=[];self.challenge=False
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=='title':self.title=True
+        if (tag=='form' and ('anomaly' in (a.get('action') or '').lower() or 'challenge' in (a.get('id') or '').lower())):self.challenge=True
+        if tag=='a' and 'result__a' in (a.get('class') or '').split() and 'hidden' not in a and a.get('aria-hidden')!='true':
+            self.active=[a.get('href') or '',[]]
+    def handle_data(self,data):
+        if self.title:self.page_title.append(data)
+        if self.active:self.active[1].append(data)
+    def handle_endtag(self,tag):
+        if tag=='title':self.title=False
+        if tag=='a' and self.active:
+            href,parts=self.active;self.active=None
+            try:
+                p=_safe_https(urljoin(self.base,href))
+                if p.hostname in ('duckduckgo.com','www.duckduckgo.com','html.duckduckgo.com') and p.path.rstrip('/')=='/l':
+                    # Public link parameter provided by the result anchor.
+                    # Do not follow the tracking redirect or decode opaque tokens.
+                    target=parse_qs(p.query).get('uddg',[])
+                    if len(target)!=1:return
+                    dest=target[0]
+                else:dest=p.geturl()
+                row=_record(dest,' '.join(parts),self.platform,'web-index')
+                if row:row['indexSource']='DuckDuckGo';self.rows.append(row)
+            except (ValueError,TypeError):pass
+
+def parse_ddg_index(payload,base,platform):
+    parser=_PublicIndexCards(base,platform);parser.feed(payload.decode('utf-8','replace'));parser.close()
+    if parser.challenge or CHALLENGE.search(' '.join(parser.page_title)):
+        raise Unavailable('Independent public index returned a security challenge.')
+    return parser.rows
 
 def _terms(value):
     return set(re.findall(r'[^\W_]+',unicodedata.normalize('NFKC',value).casefold(),re.UNICODE))
@@ -125,7 +170,7 @@ def _rank(rows,query):
 
 def _one(platform,query,index,transport,renderer):
     official=official_url(platform,query);notes=[];rows=[];official_status='unavailable';index_status='disabled'
-    deadline=time.monotonic()+25
+    deadline=time.monotonic()+25;browser_status='not-used';index_source=None;index_attempts=[]
     def check():
         if time.monotonic()>deadline:raise Interrupted()
     try:
@@ -134,28 +179,45 @@ def _one(platform,query,index,transport,renderer):
         # could be started. Never switch methods after an access challenge.
         rendered=None
         if renderer is not None:
+            browser_status='attempted'
             def project(links):
                 return _rank([r for link in links[:450] if isinstance(link,dict)
                     and (r:=_record(link.get('url'),link.get('title',''),platform,'official'))],query)
             rendered=renderer(official,lambda u:_official_validator(u,platform,query),project)
         if rendered is None:
+            if renderer is not None:
+                browser_status='startup-unavailable';notes.append('Local browser could not start; tried ordinary public HTML.')
+            deadline=time.monotonic()+25
             data,mime,_,final=transport(official,check,lambda *_:None,max_size=MAX_RESPONSE,accept='text/html,application/xhtml+xml',url_validator=lambda u:_official_validator(u,platform,query))
             final=_official_validator(final,platform,query)
             rows=_rank(parse_official(data,final,platform),query)
-        else:rows=rendered
+        else:browser_status='completed';rows=rendered
         official_status='results' if rows else 'no-public-cards'
     except (Unavailable,TemporaryFailure,Interrupted,ValueError,OSError) as exc:
+        if browser_status=='attempted':browser_status='navigation-unavailable'
         notes.append('Official catalogue did not return usable public results: '+(str(exc)[:200] or type(exc).__name__))
     if not rows and index:
-        deadline=time.monotonic()+25
-        expected=_index_url(platform,query)
-        try:
-            data,_,_,final=transport(expected,check,lambda *_:None,max_size=MAX_RESPONSE,accept='application/rss+xml,application/xml,text/xml',url_validator=lambda u:_index_validator(u,expected))
-            _index_validator(final,expected)
-            rows=_rank(parse_index(data,platform),query)
-            index_status='results' if rows else 'no-results'
-        except (Unavailable,TemporaryFailure,Interrupted,ValueError,OSError,ET.ParseError):index_status='unavailable';notes.append('Public web index did not return usable results.')
-    return {'platform':platform,'officialUrl':official,'officialStatus':official_status,'indexStatus':index_status,'warnings':notes,'results':rows}
+        # Independent public indexes are used only for public references,
+        # never to obtain document bytes or as alternate access to blocked pages.
+        for source,make_url,validator,parser,accept in (
+                ('Bing',_index_url,_index_validator,lambda data,base:parse_index(data,platform),'application/rss+xml,application/xml,text/xml'),
+                ('DuckDuckGo',_ddg_url,_ddg_validator,lambda data,base:parse_ddg_index(data,base,platform),'text/html,application/xhtml+xml')):
+            deadline=time.monotonic()+25;expected=make_url(platform,query)
+            try:
+                data,_,_,final=transport(expected,check,lambda *_:None,max_size=MAX_RESPONSE,accept=accept,url_validator=lambda u:validator(u,expected))
+                final=validator(final,expected)
+                rows=_rank(parser(data,final),query)
+                status='results' if rows else 'no-results'
+            except (Unavailable,TemporaryFailure,Interrupted,ValueError,OSError,ET.ParseError) as exc:
+                status='unavailable'
+                notes.append(source+' public index unavailable: '+str(exc)[:160])
+            index_attempts.append({'provider':source,'status':status})
+            if rows:
+                index_source=source;break
+        index_status='results' if rows else 'no-results' if any(a['status']=='no-results' for a in index_attempts) else 'unavailable'
+    return {'platform':platform,'officialUrl':official,'officialStatus':official_status,'browserStatus':browser_status,
+            'indexStatus':index_status,'indexSource':index_source,'indexAttempts':index_attempts,'indexUrl':_ddg_url(platform,query) if index else None,
+            'warnings':notes,'results':rows}
 
 def search_public_content(query,platform='all',index=True,*,transport=fetch,renderer=None):
     query=search_query(query)

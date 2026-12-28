@@ -62,3 +62,10 @@ First Windows offline QA attempt: official MSI verified and administrative extra
 - Local source regression (169 tests), real Chromium UI smoke (3 sites/6 synthetic records, 2 queued, legacy mode and podcast workflow), and additional actual Chromium dynamic public-card rendering/normal page printing passed. Live local network could not resolve site hosts. GitHub QA checks real anonymous queries (Research Process on Scribd and SlideShare, TED Talks Daily on Everand) and the supplied Scribd document URL; a lack of direct downloads is not a release approval.
 
 Independent live browser observation on 28 December 2026: all three ordinary official search routes returned visible results without sign-in. Scribd returned the user’s exact document ID 493650750 at the top of Research Process; SlideShare displayed presentation results; Everand returned TED Talks Daily plus episodes and books. This validates public search URLs and card shapes, not the installed EXE or download availability.
+
+
+## Search availability follow-up (unreleased)
+- Distinguish failure to start the local browser from navigation/access errors; serialize temporary browser startup and try an alternate installed browser only if navigation has not begun. Stop on challenge or HTTP access restriction.
+- Optional independent site-scoped index now falls back to DuckDuckGo's documented public HTML search if Bing RSS returns no matching public references. Show the provider and preserve the unverified download availability flag. Do not follow tracking links, access blocked documents, or solve a challenge.
+- Actual Windows source and installed EXE UI probes use three real queries, compare the rendered result counts to the actual HTTP responses, and record independent-index vs official coverage. No route interception or test fixtures in the live probe. A zero result on any site keeps the live gate closed.
+- The authorized 0.5-style page export, page-count verification and OCR remain available for complete explicitly offered page images; ordinary printing requires the freely downloadable matching PDF for fidelity verification. No capture of restricted preview pages.
