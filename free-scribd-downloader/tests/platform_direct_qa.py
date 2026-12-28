@@ -18,7 +18,8 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from documents import acquire
+from documents import acquire, NoPublicDownloadLink, Unavailable
+from image_discovery import image_manifest_from_response
 
 CASES = (
     {
@@ -34,6 +35,13 @@ CASES = (
         "basis": "Publisher 24Slides explicitly advertises free template",
         "expectedPages": 32,
         "reference": "https://www.slideshare.net/24Slides",
+    },
+    {
+        "platform": "Scribd",
+        "url": "https://www.scribd.com/document/493650750/Research-Process",
+        "basis": "User-supplied prior-version reference; not verified free to download",
+        "expectedPages": 11,
+        "reference": "https://www.scribd.com/document/493650750/Research-Process",
     },
 )
 
@@ -53,6 +61,15 @@ def probe(case):
             with zipfile.ZipFile(io.BytesIO(payload)) as archive:
                 result["candidatePages"] = sum(bool(re.fullmatch(r"ppt/slides/slide\d+\.xml", n)) for n in archive.namelist())
         result["note"] = "Candidate needs independent matching and origin verification. No content retained."
+    except NoPublicDownloadLink as exc:
+        result.update(acquisition="unavailable", reason=str(exc)[:400], error=type(exc).__name__)
+        # Inspect exactly the already received ordinary response. Probe does
+        # not acquire image bytes or count an assembled PDF as a platform original.
+        try:
+            manifest=image_manifest_from_response(exc.source,exc.final,exc.html,exc.mime,lambda:None)
+            result.update(publicPageManifest="complete offered index",publicPageCount=manifest["pageCount"])
+        except Unavailable as index_error:
+            result.update(publicPageManifest="unavailable",publicPageReason=str(index_error)[:400])
     except Exception as exc:
         result.update(acquisition="unavailable", reason=str(exc)[:400], error=type(exc).__name__)
     result["elapsedSeconds"] = round(time.monotonic() - started, 3)
@@ -67,7 +84,7 @@ def main():
         results = list(executor.map(probe, CASES))
     report = {"probeCompleted": True, "anonymous": True,
               "candidateContentsRetained": False, "releaseGatePassed": False,
-              "scope": "current application acquire() public HTTPS only; not alternate publisher or viewer",
+              "scope": "current application acquire() public HTTPS and same-response explicit page manifest check; no viewer or page bytes",
               "results": results}
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

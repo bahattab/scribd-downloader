@@ -39,6 +39,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force qa | Out-Null
           python tests/platform_direct_qa.py --report qa/platform-direct-qa.json
+      - name: Live HTTPS 0.5-style fallback on project-owned original pages
+        run: python tests/legacy_page_live_qa.py --report qa/legacy-page-live-qa.json
       - name: Prepare official hash-pinned offline LibreOffice
         run: |
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_office.ps1

@@ -26,6 +26,8 @@ _LOCK_LABEL = re.compile(r'\b(?:locked|members?[ -]only|paywall|restricted|subsc
 _HIDDEN_CLASS = re.compile(r'(?:^|[\s_-])(?:hidden|disabled|locked|premium|paywall|preview|blurred|offscreen|restricted)(?:$|[\s_-])|(?:^|\s)(?:sr-only|d-none)(?:$|\s)',re.I)
 _HIDE_STYLE = re.compile(r'(?:display\s*:\s*none\b|visibility\s*:\s*(?:hidden|collapse)\b|opacity\s*:\s*0(?:\.0*)?\s*(?:!important\s*)?(?:;|$))',re.I)
 _CHALLENGE = re.compile(r'\b(?:client challenge|just a moment|access denied|attention required|verify (?:that )?you are human|captcha|security check|checking your browser|cloudflare challenge)\b|^\s*(?:sign\s*in|log\s*in)\b',re.I)
+# Specific download gates, rather than generic account/navigation labels.
+_DOWNLOAD_GATE = re.compile(r'\b(?:upload (?:a document )?to download|start (?:a |your )?(?:[0-9]+[- ]day )?free trial|(?:sign|log)[ -]?in to download|subscribe to download|download requires (?:a )?(?:membership|subscription)|download this document.*requires (?:a )?(?:membership|subscription))\b|تسجيل الدخول للتنزيل|اشترك للتنزيل',re.I)
 _CHALLENGE_ATTR = re.compile(r'(?:^|[\s_-])(?:cf-challenge|challenge-form|challenge-running|captcha-container|human-verification)(?:$|[\s_-])',re.I)
 _VOID = {'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
 _HIDDEN_TAGS = {'script','style','template','noscript','head','iframe','svg','object','embed','picture','video','audio'}
@@ -112,6 +114,7 @@ class _PageIndex(HTMLParser):
         self.access_blocked=False
         self.base_href=False
         self.malformed=False
+        self.visible_tail=''
 
     def handle_starttag(self,tag,attrs):
         a={k:(v if v is not None else '') for k,v in attrs}
@@ -152,6 +155,11 @@ class _PageIndex(HTMLParser):
             self.title=(self.title+data)[:500]
         if self.stack and self.stack[-1][1]:
             return
+        # Also detect a gate whose label is split across inline elements.
+        visible=' '.join((self.visible_tail+' '+data).split())
+        if _DOWNLOAD_GATE.search(visible):
+            self.access_blocked=True
+        self.visible_tail=visible[-160:]
         if self.anchor is not None:
             # A huge label cannot be a meaningful explicit numbered download.
             if sum(map(len,self.anchor[1]))<1000:
@@ -269,9 +277,21 @@ def discover_image_pages(source,check,transport=fetch):
     check()
     payload,mime,_,final=transport(canonical,check,lambda *_:None,0,max_size=_MAX_HTML,
             accept='text/html,application/xhtml+xml,text/plain',url_validator=same_document_url)
+    return image_manifest_from_response(canonical,final,payload,mime,check)
+
+
+def image_manifest_from_response(source,final,payload,mime,check):
+    """Inspect the same ordinary public HTML response; do not re-fetch it.
+
+    This is shared by explicit image mode and the 0.5-style queue fallback.
+    It validates identity and count before retrieving even one page.
+    """
     check()
     try:
-        final=same_document_url(final)
+        canonical=image_source_url(source)
+        final=image_source_url(final)
+        if _source_identity(final)!=_source_identity(canonical):
+            raise ValueError('The source redirected to a different document.')
     except ValueError as exc:
         raise Unavailable('The source redirected to a different or restricted document.') from exc
     if len(payload)>_MAX_HTML or not html_type(mime,payload):

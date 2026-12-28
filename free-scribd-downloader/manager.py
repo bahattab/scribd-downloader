@@ -11,7 +11,7 @@ from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES, norm as podcas
 from podcast_search import search_podcasts, resolve_search_result
 from clipboard_links import public_input_url
 from remote_images import normalize_image_urls, acquire_image_pdf, acquire_image_ocr
-from image_discovery import image_source_url, discover_image_pages
+from image_discovery import image_source_url, discover_image_pages, image_manifest_from_response
 from ocr_pipeline import OCR_LANGUAGES
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
@@ -340,7 +340,8 @@ class TransferManager:
                     job.update(official=spec,identityVerified=False,candidates=[])
                     job.pop('confirmation',None);job.pop('kind',None)
                 elif source_type=='url':
-                    job.pop('kind',None)
+                    for key in ('kind','acquisitionMethod','imageUrls','expectedPages','imageSource','imageCountVerified','ocrLanguage','ocrEvidence'):
+                        job.pop(key,None)
                 if source_changed and not job.get('customTitle'):
                     job['title']=(spec['title']+(' - Official edition' if spec['url'] else ' - Official search')
                                   if spec is not None else name_for_url(job['source']))
@@ -484,7 +485,47 @@ class TransferManager:
                     raise Unavailable('Official PDF changed since earlier outputs; remove and re-add to avoid mixing editions.')
                 update(official=spec,identityVerified=True,candidates=[])
                 with self.lock:self.log(j,'Verified official PDF (SHA-256): '+spec['publisher']);self.save()
-            else:data,kind,title=self.acquirer(j['source'],check,progress,self.settings['rate'])
+            else:
+                # Whole-file download remains the first choice. The 0.5-style
+                # disk-spooled page export is available only for an explicit,
+                # complete set of anonymous page downloads on the same HTML.
+                # Do not try this after HTTP denial, a failed file transfer,
+                # authentication, preview, or a security challenge.
+                prior_legacy=j.get('acquisitionMethod')=='legacy-public-pages'
+                try:
+                    data,kind,title=self.acquirer(j['source'],check,progress,self.settings['rate'])
+                    if j['outputs'] and prior_legacy:
+                        raise Unavailable('Acquisition method changed since earlier output; remove and re-add to avoid mixing editions.')
+                    update(acquisitionMethod='direct',imageUrls=[],expectedPages=None,imageSource=None,
+                           imageCountVerified=False,ocrLanguage=None,ocrEvidence=None)
+                except NoPublicDownloadLink as no_link:
+                    if j['outputs'] and not prior_legacy:raise
+                    try:
+                        spec=image_manifest_from_response(no_link.source,no_link.final,no_link.html,no_link.mime,check)
+                    except Unavailable as index_error:
+                        raise Unavailable(str(no_link)+' '+str(index_error)) from index_error
+                    pages=normalize_image_urls(spec['urls'],spec['pageCount'])
+                    if not spec.get('countVerified'):raise Unavailable('Page count or order could not be verified.')
+                    if j['outputs'] and j.get('imageUrls')!=pages:
+                        raise Unavailable('Public page links changed since earlier output.')
+                    def legacy_progress(n,total,speed):
+                        update(status='Downloading',progress=round(85*n/total),speed=round(speed),
+                               message=f'Image pages validated: {n}/{total}.')
+                    # The installed Windows package includes both languages.
+                    # Preserve original page images and add a searchable layer.
+                    language='eng+ara'
+                    data,ocr_text,evidence=acquire_image_ocr(pages,check,legacy_progress,self.settings['rate'],language)
+                    if j['outputs'] and (j.get('ocrEvidence') or {}).get('imageSha256')!=evidence['imageSha256']:
+                        raise Unavailable('Image bytes changed since earlier output.')
+                    if any(f in {'docx','txt'} for f in j['formats']) and not ocr_text.strip():
+                        raise Unavailable('OCR recognized no text; no empty TXT or DOCX was saved.')
+                    kind='pdf';title=spec['title']
+                    update(acquisitionMethod='legacy-public-pages',imageUrls=pages,expectedPages=len(pages),
+                           imageSource=spec['source'],imageCountVerified=True,ocrLanguage=language,ocrEvidence=evidence)
+                    # Distinguish a reconstructed page PDF from a source original.
+                    with self.lock:
+                        self.log(j,'0.5-style export: merged '+str(len(pages))+' explicitly downloadable public pages with OCR; generated PDF, not original file.')
+                        self.save()
             if j.get('customTitle'):title=j['title']
             update(title=title,status='Converting',progress=85,speed=0,bytes=len(data),total=len(data),kind=kind,formatErrors={})
             for i,fmt in enumerate(j['formats']):
@@ -498,7 +539,7 @@ class TransferManager:
                 except Exception as e:
                     with self.lock:j['formatErrors'][fmt]=str(e);self.log(j,f'{fmt.upper()}: {e}')
                 update(progress=85+round(14*(i+1)/len(j['formats'])))
-            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j['sourceType']=='official' else '')
+            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j['sourceType']=='official' else ' Generated from complete public page downloads.' if j.get('acquisitionMethod')=='legacy-public-pages' else '')
         except Interrupted:status='Interrupted';message='Transfer stopped; resume restarts file acquisition.'
         except TemporaryFailure as e:
             message=str(e)

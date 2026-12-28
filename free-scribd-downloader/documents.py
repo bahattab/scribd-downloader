@@ -45,6 +45,16 @@ def explicit_file(path):
     return Path(path).suffix.lower().lstrip('.') in EXTS
 
 class Unavailable(Exception): pass
+class NoPublicDownloadLink(Unavailable):
+    """A normal public platform HTML page did not offer a whole-file link.
+
+    The original response can be checked for explicitly offered complete page
+    downloads by the queue. HTTP errors, failed challenges, and failed file
+    transfers never produce this exception.
+    """
+    def __init__(self,message,source,final,html,mime):
+        super().__init__(message)
+        self.source,self.final,self.html,self.mime=source,final,html,mime
 class Interrupted(Exception): pass
 class TemporaryFailure(Exception): pass
 
@@ -183,6 +193,8 @@ class PublicLinks(HTMLParser):
                     try:
                         p=urlsplit(href);path=unquote(p.path)
                         if p.scheme not in ('','https') or BLOCKED_ROUTE.search(path):raise ValueError()
+                        # A posted individual image is not the whole document.
+                        if re.search(r'\.(?:png|jpe?g)$',path,re.I):raise ValueError()
                         if explicit_file(path) or 'download' in a or a.get('type','').split(';')[0].lower() in DOCUMENT_MIME or PUBLIC_DOWNLOAD.fullmatch(path):
                             if href not in self.links:self.links.append(href)
                             if 'download' in a or a.get('type','').split(';')[0].lower() in DOCUMENT_MIME:self.explicit_downloads.add(href)
@@ -232,12 +244,19 @@ def acquire(url,check,progress,rate=0,transport=fetch):
     title=safe_name(filename or name_for_url(final))
     if html_type(mime,data):
         p=urlsplit(final)
-        if not (scribd_host(p.hostname) or slideshare_host(p.hostname)):raise Unavailable('Not a direct document link. Open the official source to download or import a permitted file.')
+        if not (scribd_host(p.hostname) or slideshare_host(p.hostname)):
+            message='Not a direct document link. Open the official source to download or import a permitted file.'
+            # An explicitly posted, standalone publisher HTML page index may
+            # also be a normal input. Its manifest is validated by the queue.
+            if p.path.lower().endswith(('.html','.htm')):
+                raise NoPublicDownloadLink(message,url,final,data,mime)
+            raise Unavailable(message)
         platform='SlideShare' if slideshare_host(p.hostname) else 'Scribd'
         parser=PublicLinks();parser.feed(data.decode('utf-8','replace'));parser.close()
         if not parser.links:
-            if parser.controls:raise Unavailable(platform+' shows a download control, but no direct anonymous file link. Open the source to use its official download option.')
-            raise Unavailable(platform+' did not offer a public anonymous download link. Open the source or import a permitted file.')
+            message=(platform+' shows a download control, but no direct anonymous file link. Open the source to use its official download option.' if parser.controls else
+                     platform+' did not offer a public anonymous download link. Open the source or import a permitted file.')
+            raise NoPublicDownloadLink(message,url,final,data,mime)
         transient=None
         for link in parser.links[:5]:
             check()
