@@ -60,9 +60,11 @@ try {
     # soffice. Do not use Windows' System32 or an unrelated installed runtime.
     $seven = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
     if (-not (Test-Path -LiteralPath $seven)) { $seven = (Get-Command 7z.exe -ErrorAction Stop).Source }
-    & $seven x -y "-o$cabdir" $msi $pin.cabinet
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to extract original MSI cabinet.' }
     $cab = Join-Path $cabdir $pin.cabinet
+    # 7-Zip may transparently open the MSI's inner cabinet rather than
+    # the outer OLE compound file; read the exact pinned stream directly.
+    & $Python (Join-Path $PSScriptRoot 'extract_msi_cab.py') --msi $msi --out $cab --pin $pinPath
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to extract original MSI cabinet.' }
     if (-not (Test-Path -LiteralPath $cab -PathType Leaf)) { throw 'Pinned MSI cabinet not found.' }
     $members = @($pin.crtSha256.PSObject.Properties | ForEach-Object { $_.Name + $pin.crtSuffix })
     & $seven e -y "-o$crtdir" $cab @members

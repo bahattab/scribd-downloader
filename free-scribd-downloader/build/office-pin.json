@@ -7,6 +7,18 @@
   "source": "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/src/",
   "license": "https://www.libreoffice.org/licenses/",
   "cabinet": "libreoffice1.cab",
+  "cabinetStream": [
+    17199,
+    17765,
+    17576,
+    17001,
+    16812,
+    14440,
+    16830,
+    16740
+  ],
+  "cabinetSize": 356131633,
+  "cabinetSha256": "0cc9dde6e01e640c8b68620f31f0eb91c6db2adc9d6db2e491ceb7f7547163cd",
   "crtSuffix": "_amd64.DFEFC2FE_EEE6_424C_841B_D4E66F0C84A3",
   "crtSha256": {
     "concrt140.dll": "2405355f0a58067b258f8df33c327e3a3d716eaac5a3a5aebb757842d85bd376",
