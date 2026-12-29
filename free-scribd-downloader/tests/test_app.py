@@ -4,6 +4,7 @@ from urllib.request import Request,urlopen
 from urllib.error import HTTPError
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from documents import *
+from converters import convert, extract_text
 from manager import TransferManager,fixture_pdf
 from app import make_server
 

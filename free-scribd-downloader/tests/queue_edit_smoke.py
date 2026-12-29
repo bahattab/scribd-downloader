@@ -255,7 +255,7 @@ def run_test(args, scratch, screenshots, report):
             pass
 
     def select_checks(page, prefix, selected):
-        for fmt in ("pdf", "docx", "txt"):
+        for fmt in ("pdf", "docx", "pptx", "txt"):
             locator = page.locator(f'input[name="{prefix}"][value="{fmt}"]')
             if fmt in selected:
                 locator.check()
@@ -464,7 +464,7 @@ def run_test(args, scratch, screenshots, report):
                 expect(page.locator("#editDialog")).to_be_visible()
                 assert not page.locator("#editSource").is_editable()
                 assert not page.locator("#editFolder").is_editable()
-                for fmt in ("pdf", "docx", "txt"):
+                for fmt in ("pdf", "docx", "pptx", "txt"):
                     expect(page.locator(f'input[name="editFmt"][value="{fmt}"]')).to_be_disabled()
                 expect(page.locator("#editAuthorized")).not_to_be_visible()
                 page.locator("#editTitle").fill("Completed original metadata edit")

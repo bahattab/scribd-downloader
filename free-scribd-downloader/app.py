@@ -225,7 +225,10 @@ def self_test(report):
 
 def main():
     windowless=prepare_stdio()
-    ap=argparse.ArgumentParser();ap.add_argument('--data-dir',type=Path);ap.add_argument('--port',type=int,default=0);ap.add_argument('--no-browser',action='store_true');ap.add_argument('--self-test',type=Path,metavar='REPORT');ap.add_argument('--offline-self-test',type=Path,metavar='REPORT');args=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--data-dir',type=Path);ap.add_argument('--port',type=int,default=0);ap.add_argument('--no-browser',action='store_true');ap.add_argument('--self-test',type=Path,metavar='REPORT');ap.add_argument('--offline-self-test',type=Path,metavar='REPORT');ap.add_argument('--office-worker',nargs=3,help=argparse.SUPPRESS);args=ap.parse_args()
+    if args.office_worker:
+        from converters import office_worker
+        return office_worker(*args.office_worker)
     if args.self_test:return self_test(args.self_test)
     if args.offline_self_test:
         from offline_self_test import run

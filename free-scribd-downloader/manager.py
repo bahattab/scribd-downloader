@@ -5,6 +5,7 @@ from pathlib import Path
 from datetime import timezone
 from email.utils import parsedate_to_datetime
 from documents import *
+from converters import convert, converter_status
 from official_sources import request_for, catalog, acquire_official
 from discovery import DiscoveryUnavailable
 from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES, norm as podcast_norm
@@ -153,7 +154,7 @@ class TransferManager:
                    for j in self.jobs)
     def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False,image_ocr=None,legacy_viewer=False):
         if authorized is not True:raise ValueError('Confirm permission to download or convert these files.')
-        if not isinstance(formats,list) or not formats or any(f not in FORMATS for f in formats):raise ValueError('Choose PDF, DOCX, or TXT.')
+        if not isinstance(formats,list) or not formats or any(f not in FORMATS for f in formats):raise ValueError('Choose PDF, DOCX, PPTX, or TXT.')
         formats=list(dict.fromkeys(formats)); category=category_name(category)
         modes=acquisition_selection(official,legacy_viewer,image_ocr)
         if local and modes:raise ValueError('Invalid source mode or OCR language.')
@@ -627,14 +628,16 @@ class TransferManager:
                 check()
                 if any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']):continue
                 try:
-                    converted=convert(ocr_text.encode('utf-8-sig'),'txt',fmt,check) if ocr_text is not None and fmt in {'docx','txt'} else convert(data,kind,fmt,check);path=save_unique(j['folder'],title,fmt,converted,check,max_size=MAX_AUDIO_BYTES if fmt=='mp3' else MAX_SIZE)
+                    notes=[]
+                    converted=convert(ocr_text.encode('utf-8-sig'),'txt',fmt,check,notes.append) if ocr_text is not None and fmt in {'docx','txt'} else convert(data,kind,fmt,check,notes.append);path=save_unique(j['folder'],title,fmt,converted,check,max_size=MAX_AUDIO_BYTES if fmt=='mp3' else MAX_SIZE)
                     with self.lock:
-                        j['outputs']=[x for x in j['outputs'] if x['format']!=fmt]+[{'format':fmt,'path':path,'bytes':len(converted)}];self.log(j,'Saved '+Path(path).name);self.save()
+                        j['outputs']=[x for x in j['outputs'] if x['format']!=fmt]+[{'format':fmt,'path':path,'bytes':len(converted),**({'note':notes[0]} if notes else {})}];self.log(j,'Saved '+Path(path).name+(' — '+notes[0] if notes else ''));self.save()
                 except Interrupted:raise
                 except Exception as e:
                     with self.lock:j['formatErrors'][fmt]=str(e);self.log(j,f'{fmt.upper()}: {e}')
                 update(progress=85+round(14*(i+1)/len(j['formats'])))
             check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j.get('resolvedMode')=='official' else ' Browser-generated PDF.' if j.get('acquisitionMethod')=='legacy-authorized-viewer' else ' Generated from complete public page downloads.' if j.get('acquisitionMethod')=='legacy-public-pages' else '')
+            if any(x.get('note') for x in j['outputs']):message+=' Simplified formatting; see Files.'
             if success and j.get('acquisitionMethod')=='page-export':message+=f" All {j['viewerEvidence']['pages']} pages exported."
         except Interrupted:status='Interrupted';message='Transfer stopped; resume restarts file acquisition.'
         except TemporaryFailure as e:
@@ -655,7 +658,7 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'officeRuntimeMode':'bundled' if sys.platform=='win32' and getattr(sys,'frozen',False) else 'source','version':VERSION,'officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'pdfConverters':converter_status(),'version':VERSION,'officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
             self.require_open()

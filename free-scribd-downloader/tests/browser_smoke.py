@@ -206,7 +206,7 @@ def run_test(args, scratch, out, report):
                     page.locator("#links").fill(
                         "https://example.org/qa-alpha.pdf\nhttps://example.org/qa-beta.pdf")
                     page.locator("#jobCategory").fill("Remote queue only")
-                    for fmt in ("pdf", "docx", "txt"):
+                    for fmt in ("pdf", "docx", "pptx", "txt"):
                         (page.locator(f"input[name=fmt][value={fmt}]").check()
                          if fmt == "pdf" else
                          page.locator(f"input[name=fmt][value={fmt}]").uncheck())
@@ -364,7 +364,7 @@ def run_test(args, scratch, out, report):
                     record("Explicit official edition preview, provenance and queue metadata verified")
                     page.locator("#add").click()
                     page.locator("#links").fill("https://www.scribd.com/document/807251946/1706-03762v1")
-                    for fmt in ("pdf","docx","txt"):
+                    for fmt in ("pdf","docx","pptx","txt"):
                         page.locator(f"input[name=fmt][value={fmt}]").check()
                     page.locator("#useOfficial").check()
                     expect(page.locator("#officialPreview")).to_be_visible()

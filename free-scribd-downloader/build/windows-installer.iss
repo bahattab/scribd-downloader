@@ -1,6 +1,6 @@
 ; Inno Setup 6 — per-user Windows application installer.
 #ifndef AppVersion
-  #define AppVersion "0.7.0"
+  #define AppVersion "0.7.1"
 #endif
 
 [Setup]
@@ -28,7 +28,7 @@ SetupLogging=no
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=Free Scribd Downloader setup
 
-; The OCR and Office runtimes are included; nothing is downloaded at install time.
+; The OCR runtime is included; nothing is downloaded at install time.
 [Files]
 Source: "..\dist\FreeScribdDownloader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -43,23 +43,22 @@ Name: "{autodesktop}\Free Scribd Downloader"; Filename: "{app}\FreeScribdDownloa
 Filename: "{app}\FreeScribdDownloader.exe"; Description: "Launch Free Scribd Downloader"; Flags: nowait postinstall skipifsilent
 
 [Code]
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+{ Version 0.7.0 kept its own LibreOffice copy in the "office" folder. It is no
+  longer used, so an upgrade removes it. A folder without the files that the
+  0.7.0 installer wrote there belongs to somebody else and is left alone. }
+procedure CurStepChanged(CurStep: TSetupStep);
 var
   OfficeDir: String;
   PinContents: AnsiString;
 begin
-  Result := '';
+  if CurStep <> ssInstall then
+    exit;
   OfficeDir := ExpandConstant('{app}\office');
-  if DirExists(OfficeDir) then
-  begin
-    { Do not delete or merge an unknown/different conversion runtime.
-      The same pinned runtime can be repaired in-place; otherwise the
-      installed app's own uninstaller must remove its files first. }
-    if not FileExists(ExpandConstant('{app}\FreeScribdDownloader.exe')) or
-       not FileExists(OfficeDir + '\OFFICE-PROVENANCE.txt') or
-       not FileExists(OfficeDir + '\OFFICE-FILES.json') or
-       not LoadStringFromFile(OfficeDir + '\OFFICE-PIN.json', PinContents) or
-       (Pos('ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db', String(PinContents)) = 0) then
-      Result := 'The selected folder already contains an unknown or different Office runtime. Choose another folder, or uninstall the existing Free Scribd Downloader installation first. No Office folder has been deleted.';
-  end;
+  if FileExists(ExpandConstant('{app}\FreeScribdDownloader.exe')) and
+     FileExists(OfficeDir + '\OFFICE-PROVENANCE.txt') and
+     FileExists(OfficeDir + '\OFFICE-FILES.json') and
+     LoadStringFromFile(OfficeDir + '\OFFICE-PIN.json', PinContents) and
+     (Pos('ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db', String(PinContents)) > 0) then
+    if not DelTree(OfficeDir, True, True, True) then
+      Log('Some files of the old conversion runtime could not be removed.');
 end;

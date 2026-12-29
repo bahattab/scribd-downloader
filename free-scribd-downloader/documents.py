@@ -1,16 +1,15 @@
-"""Authorization-respecting document acquisition and conversion."""
+"""Authorization-respecting document acquisition."""
 from __future__ import annotations
-import http.client, socket, ssl, ipaddress, re, time, zipfile, io, shutil, subprocess, os, tempfile, signal, sys
+import http.client, socket, ssl, ipaddress, re, time, zipfile, io, os
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urljoin, unquote, quote
 from email.message import Message
-from xml.etree import ElementTree as ET
 
-VERSION = '0.7.0'
+VERSION = '0.7.1'
 MAX_SIZE = 50 * 1024 * 1024
 EXTS = {'pdf','docx','txt','pptx'}
-FORMATS = {'pdf','docx','txt'}
+FORMATS = {'pdf','docx','txt','pptx'}
 DOCUMENT_MIME = {
     'application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'application/vnd.openxmlformats-officedocument.presentationml.presentation','text/plain',
@@ -217,7 +216,7 @@ def zip_kind(data):
             items=z.infolist()
             if len(items)>5000 or sum(i.file_size for i in items)>200*1024*1024 or any(i.flag_bits&1 for i in items):raise Unavailable('Office archive is encrypted or too large.')
             names=set(z.namelist())
-            # Reject macros and external relationships on office documents handled by LibreOffice.
+            # Reject macros and external relationships on office documents handled by an Office program.
             if any(n.lower().endswith('vbaproject.bin') or 'activex/' in n.lower() or 'embeddings/' in n.lower() for n in names):raise Unavailable('Embedded active content is not supported.')
             for n in names:
                 if n.endswith('.rels') and b'TargetMode="External"' in z.read(n):
@@ -288,132 +287,6 @@ def acquire(url,check,progress,rate=0,transport=fetch):
         if transient is not None:raise transient
         raise Unavailable(platform+' offered a link, but it did not return a public downloadable file. Open the source or import a permitted file.')
     return data,identify(data,mime,filename or final),title
-
-def extract_text(data,kind,check):
-    if kind=='txt':return data.decode('utf-8-sig')
-    if kind=='pdf':
-        from pypdf import PdfReader
-        reader=PdfReader(io.BytesIO(data));parts=[]
-        for page in reader.pages:check();parts.append(page.extract_text() or '')
-        result='\n\n'.join(parts)
-    else:
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            if kind=='docx': names=['word/document.xml'];tag='{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'
-            else:names=sorted([n for n in z.namelist() if re.fullmatch(r'ppt/slides/slide\d+\.xml',n)], key=lambda x:int(re.search(r'(\d+)\.xml',x)[1]));tag='{http://schemas.openxmlformats.org/drawingml/2006/main}t'
-            parts=[]
-            for n in names:
-                check();root=ET.fromstring(z.read(n));parts.append('\n'.join(el.text or '' for el in root.iter(tag)))
-            result='\n\n'.join(parts)
-    if not result.strip():raise Unavailable('No extractable text; OCR is not included.')
-    if len(result)>5_000_000:raise Unavailable('Extracted text exceeds limit.')
-    return result
-
-def office_binary():
-    """Prefer the packaged private runtime; frozen Windows never searches PATH."""
-    if sys.platform=='win32':
-        frozen=bool(getattr(sys,'frozen',False))
-        base=(Path(sys.executable).resolve().parent/'office' if frozen
-              else Path(__file__).resolve().parent/'build'/'office-runtime')
-        candidates=[base/'program'/'soffice.com', base/'program'/'soffice.exe']
-        if frozen:
-            # A damaged package must report missing bundled runtime rather
-            # than silently execute software from an ambient user PATH.
-            return next((str(p) for p in candidates if p.is_file()),None)
-        for variable in ('ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA'):
-            root=os.environ.get(variable)
-            if root and Path(root).is_absolute():
-                install=Path(root)/'LibreOffice'/'program'
-                candidates.extend((install/'soffice.com',install/'soffice.exe'))
-        candidates.extend(Path(p).resolve() for p in
-                          (shutil.which('soffice.com'),shutil.which('soffice'),shutil.which('libreoffice')) if p)
-        return next((str(p) for p in candidates if p.is_file()),None)
-    paths=[shutil.which('soffice'),shutil.which('libreoffice'),'/Applications/LibreOffice.app/Contents/MacOS/soffice']
-    return next((str(Path(p).resolve()) for p in paths if p and Path(p).is_file()),None)
-
-def office_environment(binary):
-    """Keep Windows conversion app-local; inherit the OS, not developer PATH."""
-    env=os.environ.copy()
-    for key in ('UNO_PATH','URE_BOOTSTRAP','UNO_TYPES','UNO_SERVICES','PYTHONHOME','PYTHONPATH'):
-        env.pop(key,None)
-    if sys.platform=='win32' and getattr(sys,'frozen',False):
-        system=Path(env.get('SystemRoot','C:/Windows'))
-        env['PATH']=os.pathsep.join((str(Path(binary).parent),str(system/'System32'),str(system)))
-    if getattr(sys,'frozen',False) and sys.platform!='win32':
-        original=env.get('LD_LIBRARY_PATH_ORIG')
-        if original is None:env.pop('LD_LIBRARY_PATH',None)
-        else:env['LD_LIBRARY_PATH']=original
-    return env
-
-def stop_owned_office_process(proc):
-    """Stop only the converter launched for a private temporary profile."""
-    if proc.poll() is None:
-        try:
-            if os.name=='nt':
-                # The unique profile prevents reuse of an existing Office
-                # session. Taskkill is restricted to our still-live launcher.
-                subprocess.run(['taskkill','/PID',str(proc.pid),'/T','/F'],
-                               stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                               timeout=2,check=False,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-            else:
-                os.killpg(proc.pid,signal.SIGKILL)
-        except (OSError,subprocess.SubprocessError):pass
-        if proc.poll() is None:
-            try:proc.kill()
-            except OSError:pass
-    try:proc.wait(timeout=1)
-    except (OSError,subprocess.SubprocessError):pass
-
-def make_pdf(data,kind,check):
-    binary=office_binary()
-    if not binary:
-        if sys.platform=='win32' and getattr(sys,'frozen',False):
-            raise Unavailable('Bundled Office runtime is missing. Reinstall the complete application.')
-        raise Unavailable('Source/developer mode requires LibreOffice for DOCX, PPTX or TXT → PDF conversion.')
-    # Never run macros; do not load office files with external resource relationships.
-    if kind in ('docx','pptx'):
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            for n in z.namelist():
-                if 'vbaproject' in n.lower() or 'vbadata' in n.lower():raise Unavailable('Macro-enabled Office resources are not supported.')
-                if n.endswith('.rels'):
-                    for rel in ET.fromstring(z.read(n)):
-                        if rel.attrib.get('TargetMode')=='External' and not rel.attrib.get('Type','').endswith('/hyperlink'):raise Unavailable('External Office resources are not supported.')
-    with tempfile.TemporaryDirectory(prefix='fsd-convert-') as folder:
-        d=Path(folder);src=d/f'input.{kind}';src.write_bytes(data)
-        profile=d/'profile';user=profile/'user';user.mkdir(parents=True)
-        # A fresh profile never inherits trusted macro locations or user
-        # settings from another Office installation. Highest macro security.
-        (user/'registrymodifications.xcu').write_text(
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<oor:items xmlns:oor="http://openoffice.org/2001/registry">'
-            '<item oor:path="/org.openoffice.Office.Common/Security/Scripting">'
-            '<prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>'
-            '</item></oor:items>',encoding='utf-8')
-        p=subprocess.Popen([binary,'-env:UserInstallation='+profile.as_uri(),'--headless','--nologo','--nodefault','--norestore','--convert-to','pdf','--outdir',str(d),str(src)],cwd=str(Path(binary).parent),env=office_environment(binary),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),start_new_session=os.name!='nt')
-        start=time.monotonic()
-        try:
-            while p.poll() is None:
-                check();
-                if time.monotonic()-start>90:raise Unavailable('Office conversion timed out.')
-                time.sleep(.15)
-            out=d/'input.pdf'
-            if p.returncode or not out.exists() or out.stat().st_size>MAX_SIZE:raise Unavailable('LibreOffice conversion failed.')
-            pdf=out.read_bytes();identify(pdf);return pdf
-        finally:
-            stop_owned_office_process(p)
-
-def convert(data,kind,target,check):
-    check()
-    if target==kind:return data
-    if target=='pdf':return make_pdf(data,kind,check)
-    text=extract_text(data,kind,check)
-    if target=='txt':return text.encode('utf-8-sig')
-    if target=='docx':
-        from docx import Document
-        doc=Document()
-        for line in text.splitlines():
-            check();doc.add_paragraph(re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]','',line))
-        output=io.BytesIO();doc.save(output);return output.getvalue()
-    raise ValueError('Unknown format.')
 
 def save_unique(folder,title,extension,data,check,max_size=MAX_SIZE):
     if len(data)>max_size:raise Unavailable('Converted file exceeds the size limit.')

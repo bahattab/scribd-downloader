@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from desktop_runtime import DesktopLeases, MAX_DESKTOP_CONNECTIONS, verified_endpoint, pe_subsystem
 from manager import TransferManager, ManagerClosed
-from documents import stop_owned_office_process
+from converters import stop_owned_office_process
 
 # Replace only external browser dispatch for the controlled test subprocess.
 # The real app.main/queue, server and lifecycle run unmodified. The transfer

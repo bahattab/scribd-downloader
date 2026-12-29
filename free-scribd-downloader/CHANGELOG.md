@@ -1,3 +1,12 @@
+# 0.7.1
+
+- Remove LibreOffice from the installer. PDF conversion uses the first converter that works: installed Microsoft Word or PowerPoint, installed LibreOffice, then Edge or Chrome for DOCX and TXT with a notice that the formatting is simplified. PPTX to PDF without Office or LibreOffice stops with a message that says what to install.
+- Add PPTX as an output format. PDF, DOCX, PPTX and TXT can each be converted to the other three. Picture pages of a PDF become picture slides.
+- Fix extracted text: words split over several Word or PowerPoint runs stay whole, table rows stay on one line, slides follow the presentation order, and Arabic and Hebrew lines of a PDF are read in the right order.
+- Write Arabic paragraphs from right to left in DOCX and PPTX files.
+- Refuse Office files with DDE fields, in addition to macros and external resources.
+- Upgrading from 0.7.0 deletes the old bundled conversion runtime. A folder that the app did not create is left alone.
+
 # 0.7.0
 
 - Restore the 0.5 Scribd page engine: public embed viewer, the viewer's own page loader in batches of ten, one PDF sheet per page, merge only when complete. It now runs over the DevTools protocol with the installed Edge or Chrome; Selenium and ChromeDriver are not needed. Text stays selectable.
