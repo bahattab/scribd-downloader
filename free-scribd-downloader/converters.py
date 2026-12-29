@@ -232,15 +232,18 @@ def _page_text(textpage):
                 # A space drawn on its own must not separate the pieces around it.
                 start=end+1;continue
             if boxes:
-                raw.FPDFText_GetCharOrigin(textpage,boxes[0][0],x,y)
-                here=[y.value,min(b[0] for _,b in boxes),max(b[2] for _,b in boxes),max(b[3] for _,b in boxes)-min(b[1] for _,b in boxes)]
+                # Dots can be glyphs of their own, above or below the baseline.
+                baselines=set()
+                for i,_ in boxes:
+                    raw.FPDFText_GetCharOrigin(textpage,i,x,y);baselines.add(y.value)
+                here=[baselines,min(b[0] for _,b in boxes),max(b[2] for _,b in boxes),max(b[3] for _,b in boxes)-min(b[1] for _,b in boxes)]
             # PDFium can cut one Arabic line into pieces. Pieces on the same
             # baseline without a wide gap are one line; a space without width
             # keeps their letters apart until the gaps are measured.
-            if here and previous and abs(here[0]-previous[0])<.5 and _RTL.search(''.join(c for c,_ in lines[-1]+cells)) \
+            if here and previous and any(abs(a-b)<.5 for a in here[0] for b in previous[0]) and _RTL.search(''.join(c for c,_ in lines[-1]+cells)) \
                     and -.25*max(here[3],previous[3])<=max(here[1]-previous[2],previous[1]-here[2])<=1.2*max(here[3],previous[3]):
                 lines[-1]+=[(' ',(0,0,0,0))]+cells
-                previous=[here[0],min(here[1],previous[1]),max(here[2],previous[2]),max(here[3],previous[3])]
+                previous=[here[0]|previous[0],min(here[1],previous[1]),max(here[2],previous[2]),max(here[3],previous[3])]
             else:lines.append(cells);previous=here
             start=end+1
         lines=[_rtl_line(line) if _RTL.search(''.join(c for c,_ in line)) else ''.join(c for c,_ in line) for line in lines]

@@ -9,6 +9,7 @@ import tempfile
 import types
 import unicodedata
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 import zipfile
 
@@ -275,6 +276,33 @@ class MicrosoftOfficeTests(unittest.TestCase):
         app=MagicMock();app.Presentations.Count=0
         self.assertEqual(self.work('pptx',app,[{},{7:('svchost.exe',1),80:('powerpnt.exe',7)}]),(0,'80'))
         app.Quit.assert_called_once_with()
+
+
+
+class SplitLineTests(unittest.TestCase):
+    """One Arabic line in Calibri, as PDFium reported it on Windows.
+
+    It came in two pieces. The first one starts with the dots of a letter,
+    which are a glyph of their own below the baseline.
+    """
+    CHARS=[
+        ('\u064a',443.9,732.2,445.0,733.5),('\u0641',445.0,732.2,446.1,733.5),(' ',431.2,736.2,431.2,736.2),('\u062c',430.6,735.2,438.1,741.0),
+        ('\u062f',425.8,737.1,431.2,742.8),('\u0629',421.1,733.2,425.2,745.2),(' ',418.4,733.2,421.1,745.2),('\u0662',394.0,733.2,400.1,745.2),
+        ('\u0660',400.1,733.2,406.2,745.2),('\u0662',406.2,733.2,412.3,745.2),('\u0666',412.3,733.2,418.3,745.2),('\r',420.4,736.2,420.4,736.2),
+        ('\n',420.4,736.2,420.4,736.2),('\u0629',519.6,737.1,524.5,744.8),('\u0639',523.9,737.1,529.8,740.7),('\u0645',529.2,737.1,534.0,740.9),
+        ('\u0627',535.2,737.1,537.4,744.7),('\u062c',536.8,735.2,544.3,741.0),(' ',516.5,733.2,519.2,745.2),('\u0643',494.2,736.8,503.2,744.8),
+        ('\u0644',502.6,737.1,506.2,744.8),('\u0645',505.6,736.9,511.6,740.6),('\u0644',511.0,737.1,513.7,744.9),('\u0627',514.2,733.2,516.5,745.2),
+        (' ',485.3,736.2,485.3,736.2),('\u062f',476.4,737.1,481.9,742.8),('\u0628',481.3,733.2,485.4,745.2),('\u0639',484.8,737.1,490.6,741.9),
+        (' ',473.5,733.2,476.2,745.2),('\u0632',450.7,734.1,456.3,742.4),('\u064a',454.9,733.2,459.2,745.2),('\u0632',458.0,733.2,463.3,745.2),
+        ('\u0639',462.7,737.1,468.6,740.7),('\u0644',468.0,737.1,470.7,744.9),('\u0627',471.2,733.2,473.5,745.2),('\r',474.2,736.2,474.2,736.2),
+    ]
+
+    def test_pieces_become_one_line(self):
+        import pypdfium2.raw as raw
+        def origin(page,i,x,y):y.value=733.8 if self.CHARS[i][4]<734 else 736.2
+        page=SimpleNamespace(count_chars=lambda:len(self.CHARS),get_charbox=lambda i,loose=False:self.CHARS[i][1:])
+        with patch.object(raw,'FPDFText_GetUnicode',lambda page,i:ord(self.CHARS[i][0])),patch.object(raw,'FPDFText_GetCharOrigin',origin):
+            self.assertEqual(converters._page_text(page),ARABIC)
 
 
 class RealConversionTests(unittest.TestCase):
