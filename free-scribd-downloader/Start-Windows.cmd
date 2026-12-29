@@ -1,10 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if not exist .venv\Scripts\python.exe (
+if not exist .venv\Scripts\pythonw.exe (
   echo Run Setup-Windows.cmd first.
   pause
   exit /b 1
 )
-.venv\Scripts\python.exe app.py
-if errorlevel 1 pause
+start "" ".venv\Scripts\pythonw.exe" "%~dp0app.py"

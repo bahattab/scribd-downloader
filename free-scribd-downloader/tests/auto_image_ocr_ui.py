@@ -97,7 +97,7 @@ def run(args, root, report):
             page.locator('#autoOcrLanguage').select_option('eng+ara')
             for fmt in ('pdf', 'docx', 'txt'):
                 page.locator(f'input[name=fmt][value={fmt}]').check()
-            page.locator('#authorized').check()
+            expect(page.locator('#authorized')).to_have_count(0)
             expect(page.locator('#links')).to_have_value(urls['ocr-index.html'])
             page.screenshot(path=str(screens / '01-auto-ocr-input.png'))
             with page.expect_response(lambda r: r.url == engine.url + '/api/add'

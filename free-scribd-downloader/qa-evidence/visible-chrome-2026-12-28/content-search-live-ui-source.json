@@ -1,0 +1,109 @@
+{
+  "actualUI": true,
+  "installedEXE": false,
+  "os": "win32",
+  "search": [
+    {
+      "query": "Research Process",
+      "platform": "scribd",
+      "count": 0,
+      "officialPassed": false,
+      "officialStatus": "unavailable",
+      "browserMode": "visible-chrome",
+      "browserStatus": "navigation-unavailable",
+      "browserEvidence": {
+        "chrome": true,
+        "headless": false,
+        "visibleWindowObserved": true,
+        "navigationStarted": true
+      },
+      "indexStatus": "disabled",
+      "indexSource": null,
+      "indexAttempts": [],
+      "warnings": [
+        "Official catalogue did not return usable public results: Official search displayed a challenge or access restriction; stopped."
+      ],
+      "sampleUrls": [],
+      "renderedExactMetadata": true,
+      "relevantCount": 0,
+      "relevantSamples": [],
+      "elapsed": 5.875
+    },
+    {
+      "query": "Research Process",
+      "platform": "slideshare",
+      "count": 0,
+      "officialPassed": false,
+      "officialStatus": "unavailable",
+      "browserMode": "visible-chrome",
+      "browserStatus": "navigation-unavailable",
+      "browserEvidence": {
+        "chrome": true,
+        "headless": false,
+        "visibleWindowObserved": true,
+        "navigationStarted": true
+      },
+      "indexStatus": "disabled",
+      "indexSource": null,
+      "indexAttempts": [],
+      "warnings": [
+        "Official catalogue did not return usable public results: Official search displayed a challenge or access restriction; stopped."
+      ],
+      "sampleUrls": [],
+      "renderedExactMetadata": true,
+      "relevantCount": 0,
+      "relevantSamples": [],
+      "elapsed": 1.75
+    },
+    {
+      "query": "TED Talks Daily",
+      "platform": "everand",
+      "count": 0,
+      "officialPassed": false,
+      "officialStatus": "unavailable",
+      "browserMode": "visible-chrome",
+      "browserStatus": "navigation-unavailable",
+      "browserEvidence": {
+        "chrome": true,
+        "headless": false,
+        "visibleWindowObserved": true,
+        "navigationStarted": true
+      },
+      "indexStatus": "disabled",
+      "indexSource": null,
+      "indexAttempts": [],
+      "warnings": [
+        "Official catalogue did not return usable public results: Official search displayed a challenge or access restriction; stopped."
+      ],
+      "sampleUrls": [],
+      "renderedExactMetadata": true,
+      "relevantCount": 0,
+      "relevantSamples": [],
+      "elapsed": 1.766
+    }
+  ],
+  "requestedBrowserMode": "visible-chrome",
+  "independentIndexEnabled": false,
+  "allSitesReturnedResults": false,
+  "allOfficialCataloguesReturnedResults": false,
+  "visibleChromePassed": false,
+  "realPlatformCapturePassed": false,
+  "browserErrors": [],
+  "capture": [
+    {
+      "platform": "scribd",
+      "required": true,
+      "captureVerified": false,
+      "status": "not-attempted",
+      "reason": "Official visible Chrome search not verified; no alternate viewer navigation."
+    },
+    {
+      "platform": "slideshare",
+      "required": true,
+      "captureVerified": false,
+      "status": "not-attempted",
+      "reason": "Official visible Chrome search not verified; no alternate viewer navigation."
+    }
+  ],
+  "releaseApproval": false
+}

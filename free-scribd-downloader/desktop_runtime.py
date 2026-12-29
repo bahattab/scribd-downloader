@@ -14,12 +14,71 @@ import secrets
 import struct
 import sys
 import tempfile
+import threading
+import time
 
 WINDOWS_GUI_SUBSYSTEM = 2
 RUNTIME_FILE = "runtime.json"
 LOG_NAME = "runtime.log"
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 _HEX32 = re.compile(r"[0-9a-f]{32}\Z")
+
+
+# The UI keeps an authenticated streaming loopback request open while its
+# page exists. Unlike timer heartbeats this still works when a browser
+# window is minimized or its renderer throttles background JavaScript.
+DESKTOP_START_TIMEOUT = 60.0
+DESKTOP_RELOAD_GRACE = 4.0
+MAX_DESKTOP_CONNECTIONS = 8
+
+
+class DesktopLeases:
+    """Stop when the last desktop UI connection disappears; reload is allowed."""
+    def __init__(self, startup=DESKTOP_START_TIMEOUT, grace=DESKTOP_RELOAD_GRACE,
+                 clock=time.monotonic):
+        self.clock, self.grace = clock, grace
+        self.deadline = clock() + startup
+        self.active = 0
+        self.ever_connected = False
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+
+    def acquire(self):
+        with self.lock:
+            if self.stopped.is_set() or self.active >= MAX_DESKTOP_CONNECTIONS:
+                return False
+            self.active += 1
+            self.ever_connected = True
+            return True
+
+    def release(self):
+        with self.lock:
+            self.active -= 1
+            if not self.active:
+                self.deadline = self.clock() + self.grace
+
+    def expired(self):
+        """Make the final, race-free decision that shutdown can begin."""
+        with self.lock:
+            if self.stopped.is_set() or self.active or self.clock() < self.deadline:
+                return False
+            self.stopped.set()
+            return True
+
+    def stop(self):
+        with self.lock:
+            self.stopped.set()
+
+    def watch(self, shutdown, log):
+        seen = False
+        while not self.stopped.wait(.25):
+            if self.ever_connected and not seen:
+                seen = True
+                log.event('desktop-window-connected')
+            if self.expired():
+                log.event('last-desktop-window-closed' if self.ever_connected else 'desktop-window-not-connected')
+                shutdown()
+                return
 
 
 def pe_subsystem(path: Path) -> int:

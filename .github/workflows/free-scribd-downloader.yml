@@ -12,7 +12,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: free-scribd-downloader
@@ -37,6 +37,11 @@ jobs:
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_ocr.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from ocr_pipeline import ocr_available; assert ocr_available('eng+ara')"
+      - name: Prepare pinned offline Windows Office runtime (required)
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_office.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from documents import office_binary; assert office_binary() and 'office-runtime' in office_binary()"
       - name: Source tests
         run: |
           python -m unittest discover -s tests -v
@@ -46,6 +51,9 @@ jobs:
           node --test browser-extension/tests/*.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python app.py --self-test qa/source-self-test.json
+      - name: Search and download from Scribd and SlideShare, source app
+        continue-on-error: true
+        run: python tests/page_engine_live.py --report qa/page-engine-source.json
       - name: Real HTTPS download and Scribd availability probe
         id: live
         continue-on-error: true
@@ -88,6 +96,15 @@ jobs:
         run: python tests/browser_handoff_live.py --report qa/browser-handoff-live.json --har qa/browser-handoff-live.har
       - name: Build portable and installer EXE
         run: python build_release.py
+      - name: Upload trial installer for a manual test (not a release)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trial-installer-not-a-release-${{ github.run_attempt }}
+          path: free-scribd-downloader/release/*-Windows-Setup.exe*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Inspect compiled Windows artifact using REA (required)
         run: |
           & npx --yes rea-agents@6.7.0 inspect-artifact dist/FreeScribdDownloader/FreeScribdDownloader.exe --format json | Out-File -Encoding utf8 qa/rea-app.json
@@ -132,7 +149,7 @@ jobs:
       - name: Verify installer, installation, installed GUI and uninstall
         run: |
           $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
-          $dir = Join-Path $env:RUNNER_TEMP "FSD-Installed"
+          $dir = Join-Path $env:RUNNER_TEMP ("FSD-Installed-" + [Guid]::NewGuid().ToString("N"))
           $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -PassThru -Wait
           if ($install.ExitCode -ne 0) { throw "Installer failed: $($install.ExitCode)" }
           $exe = Join-Path $dir "FreeScribdDownloader.exe"
@@ -143,6 +160,10 @@ jobs:
           if (-not (Get-Content $report -Raw | ConvertFrom-Json).ok) { throw "Installed self-test report failed" }
           $desktop = (Get-Content $report -Raw | ConvertFrom-Json).desktop_engine
           if ($desktop.windowless -ne $true -or $desktop.pe_subsystem -ne 2 -or $desktop.console_attached -ne $false) { throw "Installed engine is not verified windowless" }
+          python tests/offline_windows_smoke.py --exe "$exe" --report qa/installed-offline-test.json --block-network
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/content_search_ui.py --exe "$exe" --report qa/content-search-ui.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/test_windowless.py --exe "$exe" --report qa/windowless-lifecycle.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_handoff_smoke.py --exe "$exe" --report qa/browser-handoff-smoke.json
@@ -158,6 +179,10 @@ jobs:
           python tests/auto_image_ocr_ui.py --exe "$exe" --commit ${{ github.sha }} --report qa/auto-image-ocr-ui.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_smoke.py --exe "$exe" --screenshots qa/browser
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Last, so that every other installed check still runs. If a site blocks this
+          # runner, the publish job needs the owner's recorded result for this version.
+          python tests/page_engine_live.py --exe "$exe" --report qa/page-engine-installed.json --allow-blocked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $uninstaller = Get-ChildItem $dir/unins*.exe | Select-Object -First 1
           $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru -Wait
@@ -177,8 +202,8 @@ jobs:
           path: free-scribd-downloader/release/*
           if-no-files-found: error
   publish:
+    # On other branches this checks the evidence and stops before publishing.
     needs: windows
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -202,7 +227,7 @@ jobs:
           version=$(python -c 'import json;print(json.load(open("free-scribd-downloader/package.json"))["version"])')
           tag="v$version"
           (cd release; sha256sum -c -- *.sha256)
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if [ "$GITHUB_REF" = refs/heads/main ] && gh release view "$tag" >/dev/null 2>&1; then
             echo "Version already published; increment package version before another release."
             exit 1
           fi
@@ -211,6 +236,22 @@ jobs:
           from pathlib import Path
           probe=json.loads(Path("qa/live-smoke.json").read_text())
           assert probe["ok"] is True and probe['single']['ok'] is True and probe['bulk']['ok'] is True
+          pages=json.loads(Path("qa/page-engine-installed.json").read_text())
+          assert pages["installedExe"] is True and set(pages["sites"])=={"scribd","slideshare"}
+          if pages["ok"] is True:
+              assert all(x["ok"] and x["pdfPages"]==x["expectedPages"] for x in pages["sites"].values())
+              site_result="The installed EXE searched both sites and saved complete documents ("+", ".join(f"{k}: {v['pdfPages']} pages" for k,v in pages["sites"].items())+")."
+          else:
+              version=json.loads(Path("free-scribd-downloader/package.json").read_text())["version"]
+              record=Path(f"free-scribd-downloader/qa-evidence/owner-acceptance-{version}.json")
+              assert pages["blocked"] is True and record.is_file(), "Release held: no complete download from both sites and no owner acceptance"
+              accepted=json.loads(record.read_text())
+              assert accepted["accepted"] is True and accepted["version"]==version and set(accepted["sites"])==set(pages["sites"])
+              assert all(x["ok"] or x["blocked"] for x in pages["sites"].values())
+              done="; ".join(f"{k}: {'complete download, search blocked' if v['downloadOk'] else 'download blocked'}" for k,v in pages["sites"].items() if not v["ok"])
+              site_result="The sites blocked parts of the automated test on GitHub's servers ("+done+"). Search and download from both sites were confirmed by the repository owner on an ordinary Windows computer instead, with a trial installer built from the same app code."
+          offline=json.loads(Path("qa/installed-offline-test.json").read_text())
+          assert offline["ok"] is True and offline["outboundBlocked"] is True and offline["temporaryRulesRemoved"] is True
           assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
           desktop=json.loads(Path("qa/installed-self-test.json").read_text())["desktop_engine"]
           assert desktop["windowless"] is True and desktop["pe_subsystem"]==2 and desktop["console_attached"] is False
@@ -275,9 +316,11 @@ jobs:
           notes+="\n0.6.14: editable category drop-down in Add, Edit, and bulk selection. Choose an existing category or type a new name; mouse and keyboard selection, English/Arabic names, local persistent history up to 200 successfully used names plus active categories. Installed GUI smoke verifies creation, filtering, bulk reassignment, removal and restart. See category-combobox-smoke.json and screenshots.\n"
           notes+="\n0.6.14 also: authorized direct publisher PNG/JPEG page links (1–500), ordered image-only PDF; optional expected page count; no PDF saved if any requested page fails. Actual HTTPS tests use original project-owned fixtures, not protected platform viewer pages. Browser companion 1.1.0 copies supported public references and explicitly offered file links. See remote-images-live.json and remote-images-ui.json.\n"
           notes+="\n0.6.15: Auto-discover explicitly downloadable numbered public PNG/JPEG pages from a regular Scribd/SlideShare document or a declared public publisher HTML image index. Requires all numbered links and a consistent declared total; never uses restricted viewer assets, hidden scripts, or challenge bypass. Offline English/Arabic Tesseract OCR yields searchable PDF and text-sidecar-based DOCX/TXT. Live tests use original project-owned public images with reverse-order anchors, actual network transfers and recognition, plus installed EXE GUI acceptance. Actual platform availability is separately reported; arbitrary Scribd/SlideShare originals are not guaranteed. See auto-image-ocr-live.json and auto-image-ocr-ui.json.\n"
+          notes+="\n0.7.0: the 0.5 Scribd page engine is back, SlideShare slides can be exported, and site search works again. "+site_result+" Exported PDFs are copies of the displayed pages, not the publisher's original files. Older notes above that describe Scribd downloads as direct links only no longer apply.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
+          cp qa/page-engine-installed.json release/
           cp qa/official-mode-smoke.json release/
           cp qa/discovery-live.json release/
           cp qa/media-live.json release/
@@ -327,4 +370,5 @@ jobs:
           cp free-scribd-downloader/tests/evidence/everand-browser-handoff-observation.json release/
           cp qa/installed-self-test.json release/
           cp qa/browser/browser-smoke.json release/
+          if [ "$GITHUB_REF" != refs/heads/main ]; then echo "Evidence complete; not publishing from this branch."; exit 0; fi
           gh release create "$tag" release/* --target "${{ github.sha }}" --title "Free Scribd Downloader $version" --notes-file release-notes.md

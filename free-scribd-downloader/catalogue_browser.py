@@ -39,6 +39,11 @@ POLL_SECONDS = .45
 # Limit simultaneous isolated browsers even if the local HTTP API is called
 # repeatedly. Never block a request indefinitely waiting for a browser slot.
 _BROWSER_SLOTS = threading.BoundedSemaphore(2)
+# API searches can be running on a daemon request thread when the desktop
+# window closes. Track only processes this module starts with private profiles.
+_OWNED_BROWSERS = set()
+_OWNED_LOCK = threading.Lock()
+_OWNED_CLOSING = False
 _HOSTS = {'www.everand.com', 'everand.com'}
 _PORT_PATH = re.compile(r'/devtools/browser/[A-Za-z0-9_-]{8,100}')
 _PAGE_ID = re.compile(r'[A-Za-z0-9_-]{8,100}')
@@ -128,6 +133,65 @@ def _browser_paths():
     return list(unique.values())[:6]
 
 
+def _chrome_paths():
+    """Installed stable Google Chrome only; no stealth, profile reuse or substitute."""
+    paths=[]
+    if os.name=='nt':
+        for key in ('ProgramFiles','ProgramFiles(x86)','ProgramW6432','LOCALAPPDATA'):
+            root=os.environ.get(key)
+            if root:paths.append(Path(root)/'Google/Chrome/Application/chrome.exe')
+    elif sys.platform=='darwin':
+        paths=[Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')]
+    else:
+        paths=[Path('/usr/bin/google-chrome'),Path('/usr/bin/google-chrome-stable'),Path('/opt/google/chrome/google-chrome')]
+    unique={}
+    for path in paths:
+        try:
+            if path.is_file():unique.setdefault(os.path.normcase(str(path.resolve())),str(path))
+        except OSError:pass
+    return list(unique.values())
+
+
+def _native_visible_browser_window(pid):
+    """Observe a non-minimized native Chrome top-level window owned by this PID.
+
+    Does not enumerate titles, other browser data, other sessions or user
+    profiles. None means native Windows evidence is not applicable.
+    """
+    if os.name!='nt':return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32=ctypes.WinDLL('user32',use_last_error=True)
+        callback_type=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
+        user32.EnumWindows.argtypes=[callback_type,wintypes.LPARAM]
+        user32.EnumWindows.restype=wintypes.BOOL
+        user32.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype=wintypes.DWORD
+        user32.IsWindowVisible.argtypes=[wintypes.HWND];user32.IsWindowVisible.restype=wintypes.BOOL
+        user32.IsIconic.argtypes=[wintypes.HWND];user32.IsIconic.restype=wintypes.BOOL
+        user32.GetClassNameW.argtypes=[wintypes.HWND,wintypes.LPWSTR,ctypes.c_int]
+        user32.GetClassNameW.restype=ctypes.c_int
+        user32.GetWindowRect.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype=wintypes.BOOL
+        found=False
+        @callback_type
+        def examine(hwnd,_):
+            nonlocal found
+            owner=wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd,ctypes.byref(owner))
+            if owner.value!=pid or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):return True
+            cls=ctypes.create_unicode_buffer(128);rect=wintypes.RECT()
+            if (user32.GetClassNameW(hwnd,cls,len(cls)) and cls.value=='Chrome_WidgetWin_1'
+                    and user32.GetWindowRect(hwnd,ctypes.byref(rect))
+                    and rect.right-rect.left>=100 and rect.bottom-rect.top>=100):
+                found=True;return False
+            return True
+        user32.EnumWindows(examine,0)
+        return found
+    except (OSError,ValueError,AttributeError):return False
+
+
 def _browser_args(browser, profile, visible):
     argv = [browser, '--user-data-dir=' + str(profile), '--remote-debugging-address=127.0.0.1',
             '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
@@ -166,6 +230,36 @@ def _stop_browser(proc):
             proc.wait(timeout=1)
         except (OSError, subprocess.SubprocessError):
             pass
+
+
+def _start_owned_browser(argv, **kwargs):
+    with _OWNED_LOCK:
+        if _OWNED_CLOSING:
+            raise OSError('Desktop engine is shutting down.')
+        proc = subprocess.Popen(argv, **kwargs)
+        _OWNED_BROWSERS.add(proc)
+        return proc
+
+
+def _release_owned_browser(proc):
+    with _OWNED_LOCK:
+        if proc in _OWNED_BROWSERS:
+            try:
+                _stop_browser(proc)
+            finally:
+                _OWNED_BROWSERS.discard(proc)
+
+
+def stop_owned_catalogue_browsers():
+    """Shutdown only our isolated browser trees, with no later launches."""
+    global _OWNED_CLOSING
+    with _OWNED_LOCK:
+        _OWNED_CLOSING = True
+        for proc in list(_OWNED_BROWSERS):
+            try:
+                _stop_browser(proc)
+            finally:
+                _OWNED_BROWSERS.discard(proc)
 
 
 def _port_from_profile(profile):
@@ -613,7 +707,7 @@ def _attempt(browser, url, wanted, start, deadline, visible):
             flags = ({'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) |
                        (0 if visible else getattr(subprocess, 'CREATE_NO_WINDOW', 0))} if os.name == 'nt'
                      else {'start_new_session': True})
-            proc = subprocess.Popen(_browser_args(browser, profile, visible),
+            proc = _start_owned_browser(_browser_args(browser, profile, visible),
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, **flags)
             ws_url = None
@@ -685,7 +779,7 @@ def _attempt(browser, url, wanted, start, deadline, visible):
                            diagnostics=page.diagnostics() if page else {}), navigated
         finally:
             if proc is not None:
-                _stop_browser(proc)
+                _release_owned_browser(proc)
 
 
 def render_public_catalogue(url, visible=False):

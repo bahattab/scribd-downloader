@@ -11,8 +11,10 @@ from podcasts import list_feed, acquire_episode, MAX_AUDIO_BYTES, norm as podcas
 from podcast_search import search_podcasts, resolve_search_result
 from clipboard_links import public_input_url
 from remote_images import normalize_image_urls, acquire_image_pdf, acquire_image_ocr
-from image_discovery import image_source_url, discover_image_pages
+from image_discovery import image_source_url, discover_image_pages, image_manifest_from_response
 from ocr_pipeline import OCR_LANGUAGES
+from legacy_viewer import viewer_document_url
+from viewer_engine import export_pages, page_source, is_challenge
 
 ACTIVE={'Resolving','Downloading','Converting','Pausing','Cancelling'}
 TERMINAL={'Completed','Partial','Failed','Unavailable','Cancelled'}
@@ -70,6 +72,39 @@ def fixture_pdf():
     for i,obj in enumerate(objects,1):offsets.append(len(body));body.extend(f'{i} 0 obj\n'.encode()+obj+b'\nendobj\n')
     x=len(body);body.extend(b'xref\n0 6\n0000000000 65535 f \n');body.extend(''.join(f'{offset:010d} 00000 n \n' for offset in offsets[1:]).encode());body.extend(f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n'.encode());return bytes(body)
 
+class ManagerClosed(ValueError):
+    pass
+
+DOCUMENT_MODES=('legacy_viewer','image_auto','official')
+DOCUMENT_SOURCE_TYPES={'url','legacy_viewer','image_auto','official','multi'}
+
+def acquisition_modes(job):
+    # Older queue files have only sourceType. Never infer requested OCR from
+    # a direct acquisition's generated legacy page evidence.
+    return list(job.get('acquisitionModes') or ([job['sourceType']] if job['sourceType'] in DOCUMENT_MODES else []))
+
+def requested_ocr(job):
+    return job.get('requestedOcrLanguage',job.get('ocrLanguage')) if 'image_auto' in acquisition_modes(job) else None
+
+def acquisition_selection(official=False,legacy_viewer=False,image_ocr=None):
+    if type(official) is not bool or type(legacy_viewer) is not bool or (image_ocr is not None and (not isinstance(image_ocr,str) or image_ocr not in OCR_LANGUAGES)):
+        raise ValueError('Invalid source mode or OCR language.')
+    return [m for m,enabled in zip(DOCUMENT_MODES,(legacy_viewer,image_ocr is not None,official)) if enabled]
+
+def configure_document(source,modes,language,*,editing=False):
+    if not isinstance(modes,list) or any(not isinstance(m,str) or m not in DOCUMENT_MODES for m in modes) or len(set(modes))!=len(modes):
+        raise ValueError('Invalid acquisition methods.')
+    modes=[m for m in DOCUMENT_MODES if m in modes]
+    if ('image_auto' in modes)!=(language is not None) or language is not None and language not in OCR_LANGUAGES:
+        raise ValueError('Invalid source mode or OCR language.')
+    normalized=(public_input_url if editing else normalize_input_url)(source)
+    # Each selected method must apply to this URL. Reject the entire batch
+    # rather than silently dropping options for mixed unsupported platforms.
+    if 'legacy_viewer' in modes:normalized=viewer_document_url(normalized)
+    if 'image_auto' in modes:normalized=image_source_url(source)
+    spec=request_for(normalized) if 'official' in modes else None
+    return normalized, ('multi' if len(modes)>1 else modes[0] if modes else 'url'),modes,language,spec
+
 class TransferManager:
     def __init__(self,home,acquirer=acquire,default_folder=None):
         self.home=Path(home);self.home.mkdir(parents=True,exist_ok=True);self.uploads=self.home/'imports';self.uploads.mkdir(exist_ok=True)
@@ -91,6 +126,10 @@ class TransferManager:
         for j in self.jobs:
             if j['status'] in ACTIVE: j.update(status='Paused',speed=0,message='Interrupted by shutdown; resume to restart transfer.')
         self.save();self.scheduler=threading.Thread(target=self.loop,daemon=True);self.scheduler.start()
+    def require_open(self):
+        # Called under the mutation lock, including by requests already
+        # admitted before the server began shutting down.
+        if self.closed:raise ManagerClosed('Desktop engine is shutting down.')
     def save(self):
         temp=self.file.with_suffix('.tmp');temp.write_text(json.dumps({'settings':self.settings,'jobs':self.jobs},ensure_ascii=False,indent=2),encoding='utf-8');os.replace(temp,self.file)
     def log(self,j,message):
@@ -105,35 +144,39 @@ class TransferManager:
         if name=='Uncategorized':return
         history=[v for v in self.settings['categoryHistory'] if v!=name]
         self.settings={**self.settings,'categoryHistory':(history+[name])[-MAX_CATEGORY_HISTORY:]}
-    def duplicate_document(self,source,source_type,formats,spec=None,excluded=None):
+    def duplicate_document(self,source,source_type,formats,spec=None,excluded=None,modes=None,language=None):
         return any(j['id']!=excluded and j['sourceType']==source_type
                    and (j.get('official',{}).get('id')==spec['id'] if source_type=='official' else j['source']==source)
+                   and (modes is None or acquisition_modes(j)==modes and requested_ocr(j)==language)
                    and set(j['formats'])==set(formats)
                    and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'}
                    for j in self.jobs)
-    def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False,image_ocr=None):
+    def add(self,urls,formats,category,folder,authorized,paused=False,local=None,official=False,image_ocr=None,legacy_viewer=False):
         if authorized is not True:raise ValueError('Confirm permission to download or convert these files.')
         if not isinstance(formats,list) or not formats or any(f not in FORMATS for f in formats):raise ValueError('Choose PDF, DOCX, or TXT.')
         formats=list(dict.fromkeys(formats)); category=category_name(category)
-        if type(official) is not bool or (local and official) or (image_ocr is not None and (local or official or not isinstance(image_ocr,str) or image_ocr not in OCR_LANGUAGES)):raise ValueError('Invalid source mode or OCR language.')
+        modes=acquisition_selection(official,legacy_viewer,image_ocr)
+        if local and modes:raise ValueError('Invalid source mode or OCR language.')
         if local:
-            sources=[local[0]]; title=safe_name(local[0]);kind=identify(local[1],filename=local[0])
+            sources=[local[0]];title=safe_name(local[0]);kind=identify(local[1],filename=local[0]);source_type='local';specs={}
         else:
             if not isinstance(urls,list) or not 1<=len(urls)<=100:raise ValueError('Enter 1–100 URLs per batch.')
-            sources=list(dict.fromkeys((image_source_url if image_ocr else normalize_input_url)(x) for x in urls))
-        source_type='local' if local else 'official' if official else 'image_auto' if image_ocr else 'url'
-        # Validate the entire batch before modifying the queue.
-        specs={url:request_for(url) for url in sources} if official else {}
+            configs=[configure_document(x,modes,image_ocr) for x in urls]
+            sources=list(dict.fromkeys(c[0] for c in configs))
+            source_type=configs[0][1];specs={c[0]:c[4] for c in configs if c[4] is not None}
         staged=[];duplicates=0
         with self.lock:
+            self.require_open()
             dest=existing_folder(folder or self.settings['folder'])
             for url in sources:
-                if not local and ((any(j['sourceType']=='image_auto' and j['source']==url and j.get('ocrLanguage')==image_ocr and set(j['formats'])==set(formats) and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs) if image_ocr else self.duplicate_document(url,source_type,formats,specs.get(url)))
-                                  or (official and any(j['official']['id']==specs[url]['id'] for j in staged))):duplicates+=1;continue
+                if not local and (self.duplicate_document(url,source_type,formats,specs.get(url),modes=modes,language=image_ocr)
+                                  or (source_type=='official' and any(j['official']['id']==specs[url]['id'] for j in staged))):duplicates+=1;continue
                 id=uuid.uuid4().hex; title=safe_name(url) if local else name_for_url(url)
                 j={'id':id,'source':url,'sourceType':source_type,'title':title,'formats':formats,'category':category,'folder':str(dest),'priority':0,'status':'Paused' if paused else 'Queued','progress':0,'bytes':0,'total':0,'speed':0,'added':time.time(),'started':None,'finished':None,'attempt':0,'message':'','outputs':[], 'formatErrors':{},'logs':[],'retryAt':0}
+                if not local:j.update(acquisitionModes=modes,requestedOcrLanguage=image_ocr)
                 if official:
-                    j.update(title=specs[url]['title']+(' - Official edition' if specs[url]['url'] else ' - Official search'),official=specs[url],identityVerified=False,candidates=[])
+                    j.update(official=specs[url],identityVerified=False,candidates=[])
+                    if source_type=='official':j['title']=specs[url]['title']+(' - Official edition' if specs[url]['url'] else ' - Official search')
                 if image_ocr:j['ocrLanguage']=image_ocr
                 if local:
                     j['kind']=kind
@@ -161,6 +204,7 @@ class TransferManager:
         ticket=uuid.uuid4().hex
         records=result['results']
         with self.lock:
+            self.require_open()
             now=time.monotonic()
             self.podcast_searches={k:v for k,v in self.podcast_searches.items() if v[0]>now}
             while len(self.podcast_searches)>=5:self.podcast_searches.pop(next(iter(self.podcast_searches)))
@@ -171,6 +215,7 @@ class TransferManager:
     def preview_search_podcast(self,ticket,index):
         if not isinstance(ticket,str) or type(index) is not int:raise ValueError('Invalid podcast search selection.')
         with self.lock:
+            self.require_open()
             cached=self.podcast_searches.get(ticket)
             if not cached or cached[0]<=time.monotonic():raise ValueError('Podcast search expired. Search again.')
             if not 0<=index<len(cached[1]):raise ValueError('Invalid podcast search selection.')
@@ -190,6 +235,7 @@ class TransferManager:
         known_bytes=sum(ep['length'] for ep in episodes if ep['length']>0)
         unknown_sizes=sum(ep['length']<=0 for ep in episodes)
         with self.lock:
+            self.require_open()
             now=time.monotonic()
             self.podcast_previews={k:v for k,v in self.podcast_previews.items() if v[0]>now}
             while len(self.podcast_previews)>=3:self.podcast_previews.pop(next(iter(self.podcast_previews)))
@@ -207,6 +253,7 @@ class TransferManager:
                 (not isinstance(indices,list) or not 1<=len(indices)<=MAX_PODCAST_SELECTION or any(type(i) is not int for i in indices))):
             raise ValueError('Select 1–100 podcast episodes.')
         with self.lock:
+            self.require_open()
             dest=existing_folder(folder or self.settings['folder'])
             cached=self.podcast_previews.get(ticket)
             if not cached or cached[0]<=time.monotonic():raise ValueError('RSS preview expired. Refresh it before adding episodes.')
@@ -272,6 +319,7 @@ class TransferManager:
         formats=list(dict.fromkeys(formats))
         if not isinstance(title,str) or not title.strip() or len(title)>110:raise ValueError('Enter a valid non-empty file title.')
         with self.lock:
+            self.require_open()
             dest=existing_folder(folder or self.settings['folder'])
             if any(j['sourceType']=='imageurls' and j.get('imageUrls')==pages and j.get('ocrLanguage')==ocr and set(j['formats'])==set(formats) and j['status'] not in {'Failed','Unavailable','Cancelled','Partial'} for j in self.jobs):
                 return {'ids':[],'duplicates':1}
@@ -286,9 +334,10 @@ class TransferManager:
                 self.jobs.pop();self.logs=old_logs;self.settings=old_settings;raise
             return {'ids':[id],'duplicates':0}
     def edit_job(self,values):
-        if not isinstance(values,dict) or not isinstance(values.get('id'),str) or set(values)-{'id','title','category','source','folder','formats','authorized'}:
+        if not isinstance(values,dict) or not isinstance(values.get('id'),str) or set(values)-{'id','title','category','source','folder','formats','authorized','acquisitionModes','imageOcr'}:
             raise ValueError('Invalid transfer edit.')
         with self.lock:
+            self.require_open()
             index=next((i for i,j in enumerate(self.jobs) if j['id']==values['id']),None)
             if index is None:raise ValueError('Transfer not found.')
             original=self.jobs[index]
@@ -301,10 +350,18 @@ class TransferManager:
             if 'category' in values and values['category']!=job['category']:
                 category=values['category']
                 job['category']=category_name(category)
+            modes=acquisition_modes(original);language=requested_ocr(original)
+            if 'acquisitionModes' in values or 'imageOcr' in values:
+                if source_type not in DOCUMENT_SOURCE_TYPES:raise ValueError('Acquisition methods are read-only for this transfer.')
+                modes=values.get('acquisitionModes',modes);language=values.get('imageOcr',language)
             if 'source' in values and values['source']!=job['source']:
-                if source_type not in {'url','official'}:raise ValueError('This source link is read-only.')
+                if source_type not in DOCUMENT_SOURCE_TYPES:raise ValueError('This source link is read-only.')
                 if not isinstance(values['source'],str):raise ValueError('Enter a valid source URL.')
-                job['source']=public_input_url(values['source'])
+                job['source']=values['source']
+            spec=None
+            if source_type in DOCUMENT_SOURCE_TYPES and (job['source']!=original['source'] or modes!=acquisition_modes(original) or language!=requested_ocr(original)):
+                job['source'],source_type,modes,language,spec=configure_document(job['source'],modes,language,editing=True)
+
             if 'folder' in values and values['folder']!=job['folder']:
                 if not isinstance(values['folder'],str) or not values['folder'].strip():raise ValueError('Select an existing save directory.')
                 job['folder']=existing_folder(values['folder'])
@@ -315,21 +372,23 @@ class TransferManager:
                     raise ValueError('Choose valid output formats.')
                 job['formats']=list(dict.fromkeys(formats))
             source_changed=job['source']!=original['source']
-            material=source_changed or job['folder']!=original['folder'] or job['formats']!=original['formats']
+            mode_changed=(source_type!=original['sourceType'] or modes!=acquisition_modes(original) or language!=requested_ocr(original))
+            material=source_changed or mode_changed or job['folder']!=original['folder'] or job['formats']!=original['formats']
             if material:
                 if original['outputs'] or original['status']=='Completed':raise ValueError('Source, folder and formats cannot change after an output is saved.')
                 if values.get('authorized') is not True:raise ValueError('Confirm permission to apply these transfer changes.')
-                spec=request_for(job['source']) if source_type=='official' else None
-                if source_type in {'url','official'} and self.duplicate_document(job['source'],source_type,job['formats'],spec,job['id']):
-                    raise ValueError('An equivalent transfer is already in the queue.')
-                if source_type=='official':
-                    job.update(official=spec,identityVerified=False,candidates=[])
-                    job.pop('confirmation',None);job.pop('kind',None)
-                elif source_type=='url':
-                    job.pop('kind',None)
-                if source_changed and not job.get('customTitle'):
+                if source_type in DOCUMENT_SOURCE_TYPES:
+                    if spec is None and 'official' in modes:spec=request_for(job['source'])
+                    if self.duplicate_document(job['source'],source_type,job['formats'],spec,job['id'],modes,language):
+                        raise ValueError('An equivalent transfer is already in the queue.')
+                    for key in ('kind','acquisitionMethod','resolvedMode','attemptedModes','imageUrls','expectedPages','imageSource','imageCountVerified','ocrLanguage','ocrEvidence','viewerEvidence','official','identityVerified','candidates','confirmation'):
+                        job.pop(key,None)
+                    job.update(sourceType=source_type,acquisitionModes=modes,requestedOcrLanguage=language)
+                    if language:job['ocrLanguage']=language
+                    if spec is not None:job.update(official=spec,identityVerified=False,candidates=[])
+                if (source_changed or mode_changed) and not job.get('customTitle'):
                     job['title']=(spec['title']+(' - Official edition' if spec['url'] else ' - Official search')
-                                  if spec is not None else name_for_url(job['source']))
+                                  if source_type=='official' else name_for_url(job['source']))
                 job.update(status='Paused',progress=0,bytes=0,total=0,speed=0,started=None,finished=None,
                            attempt=0,message='Transfer edited; resume when ready.',formatErrors={},retryAt=0)
             if job!=original:
@@ -346,6 +405,7 @@ class TransferManager:
             return {'ok':True,'job':copy.deepcopy(job)}
     def update_settings(self,values):
         with self.lock:
+            self.require_open()
             option=copy.deepcopy(self.settings)
             for k in ('workers','rate','retries'):
                 if k in values:
@@ -368,6 +428,7 @@ class TransferManager:
             return copy.deepcopy(self.settings)
     def action(self,action,ids=None,value=None):
         with self.lock:
+            self.require_open()
             if action in ('pauseAll','resumeAll'):
                 self.settings['globalPaused']=action=='pauseAll'; targets=[j for j in self.jobs if j['status'] in ACTIVE|{'Queued','Paused'}];action='pause' if action=='pauseAll' else 'resume'
             else:
@@ -403,7 +464,7 @@ class TransferManager:
                     j['speed']=0;self.log(j,action.title()+' requested');count+=1
                 elif action in ('resume','retry') and st in ({'Paused'} if action=='resume' else TERMINAL-{'Completed'}|{'Paused'}):
                     j.update(status='Queued',progress=0,bytes=0,total=0,speed=0,attempt=0,retryAt=0,message='',finished=None);self.log(j,'Queued for restart');count+=1
-                elif action=='confirmOfficial' and st=='Unavailable' and j['sourceType']=='official' and not j['outputs']:
+                elif action=='confirmOfficial' and st=='Unavailable' and (j['sourceType']=='official' or j['sourceType']=='multi' and 'official' in acquisition_modes(j)) and not j['outputs']:
                     if type(value) is not int or not 0<=value<len(j.get('candidates',[])):raise ValueError('Select a discovery result.')
                     candidate=j['candidates'][value]
                     if not candidate.get('canConfirm'):raise ValueError('This candidate cannot be confirmed for download.')
@@ -417,12 +478,112 @@ class TransferManager:
     def loop(self):
         while not self.closed:
             with self.lock:
+                if self.closed:break
                 if not self.settings['globalPaused']:
                     ready=sorted((j for j in self.jobs if j['status']=='Queued' and j['retryAt']<=time.time()),key=lambda j:(-j['priority'],j['added']))
                     for j in ready[:max(0,self.settings['workers']-len(self.running))]:
                         stop=threading.Event();self.running[j['id']]=(stop,'Paused');j.update(status='Resolving',started=time.time(),progress=0,attempt=j['attempt']+1,speed=0,message='');self.log(j,'Resolving document source');self.save();threading.Thread(target=self.work,args=(j,stop),daemon=True).start()
                 self.samples.append({'time':time.time(),'speed':sum(j['speed'] for j in self.jobs if j['status']=='Downloading')});self.samples=self.samples[-60:]
             time.sleep(.5)
+    def _export_pages(self,j,check,update):
+        def page_progress(n,total):
+            update(status='Downloading',progress=round(85*n/total),message=f'Pages exported: {n}/{total}.')
+        data,title,text,evidence=export_pages(j['source'],check,page_progress,self.settings['rate'])
+        if j['outputs'] and j.get('viewerEvidence')!=evidence:
+            raise Unavailable('The document changed since earlier output; remove and re-add it.')
+        update(acquisitionMethod='page-export',viewerEvidence=evidence)
+        with self.lock:self.log(j,f"Exported all {evidence['pages']} displayed pages; generated PDF, not the original file.");self.save()
+        return data,'pdf',title,text
+    def _acquire_mode(self,j,mode,check,progress,update):
+        ocr_text=None
+        if mode=='local':
+            data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
+        elif mode=='legacy_viewer':
+            return self._export_pages(j,check,update)
+        elif mode in {'imageurls','image_auto'}:
+            spec=None
+            if mode=='image_auto':
+                spec=discover_image_pages(j['source'],check)
+                if not spec.get('countVerified'):raise Unavailable('Page count or order could not be verified.')
+                pages=normalize_image_urls(spec['urls'],spec['pageCount'])
+                if j['outputs'] and j.get('imageUrls')!=pages:raise Unavailable('Discovered image links changed since earlier output.')
+                update(acquisitionMethod='public-image-ocr',imageUrls=pages,expectedPages=len(pages),imageSource=spec['source'],imageCountVerified=True,ocrLanguage=requested_ocr(j))
+                title=spec['title']
+            else:pages=j['imageUrls'];title=j['title']
+            def image_progress(n,total,speed):
+                update(status='Downloading',progress=round(85*n/total),speed=round(speed),message=f'Image pages validated: {n}/{total}.')
+            if j.get('ocrLanguage'):
+                data,ocr_text,evidence=acquire_image_ocr(pages,check,image_progress,self.settings['rate'],j['ocrLanguage'])
+                if j['outputs'] and j.get('ocrEvidence',{}).get('imageSha256')!=evidence['imageSha256']:raise Unavailable('Image bytes changed since earlier output.')
+                if any(f in {'docx','txt'} for f in j['formats']) and not ocr_text.strip():raise Unavailable('OCR recognized no text; no empty TXT or DOCX was saved.')
+                update(ocrEvidence=evidence)
+            else:data=acquire_image_pdf(pages,check,image_progress,self.settings['rate'])
+            kind='pdf'
+            with self.lock:self.log(j,'Verified and merged '+str(len(pages))+' ordered image pages'+(' with OCR' if ocr_text is not None else ''));self.save()
+        elif mode=='podcast':
+            data,spec=acquire_episode(j['podcast'],check,progress,self.settings['rate'])
+            kind='mp3';title=safe_name(spec['title'])
+            if j['outputs'] and j['podcast'].get('sha256')!=spec['sha256']:
+                raise Unavailable('Public podcast audio changed since earlier download.')
+            update(podcast=spec)
+            with self.lock:self.log(j,'Verified public RSS MP3: '+str(spec['duration'])+' seconds');self.save()
+        elif mode=='official':
+            data,kind,title,spec=acquire_official(j['source'],check,progress,self.settings['rate'],confirmation=j.get('confirmation'))
+            if j['outputs'] and j.get('official',{}).get('sha256') != spec['sha256']:
+                raise Unavailable('Official PDF changed since earlier outputs; remove and re-add to avoid mixing editions.')
+            update(acquisitionMethod='verified-official-edition',official=spec,identityVerified=True,candidates=[])
+            with self.lock:self.log(j,'Verified official PDF (SHA-256): '+spec['publisher']);self.save()
+        else:
+            # Whole-file download remains the first choice. The 0.5-style
+            # disk-spooled page export is available only for an explicit,
+            # complete set of anonymous page downloads on the same HTML.
+            # Do not try this after HTTP denial, a failed file transfer,
+            # authentication, preview, or a security challenge.
+            # Scribd and SlideShare pages without such files use the v0.5
+            # page engine, which saves only a complete set of displayed pages.
+            if j['outputs'] and j.get('acquisitionMethod')=='page-export':
+                return self._export_pages(j,check,update)
+            prior_legacy=j.get('acquisitionMethod')=='legacy-public-pages'
+            try:
+                data,kind,title=self.acquirer(j['source'],check,progress,self.settings['rate'])
+                if j['outputs'] and prior_legacy:
+                    raise Unavailable('Acquisition method changed since earlier output; remove and re-add to avoid mixing editions.')
+                update(acquisitionMethod='direct',imageUrls=[],expectedPages=None,imageSource=None,
+                       imageCountVerified=False,ocrLanguage=None,ocrEvidence=None)
+            except NoPublicDownloadLink as no_link:
+                if j['outputs'] and not prior_legacy:raise
+                try:
+                    spec=image_manifest_from_response(no_link.source,no_link.final,no_link.html,no_link.mime,check)
+                except Unavailable as index_error:
+                    try:page_source(no_link.source)
+                    except ValueError:pass
+                    else:
+                        if not j['outputs'] and not is_challenge(no_link.html):
+                            return self._export_pages(j,check,update)
+                    raise Unavailable(str(no_link)+' '+str(index_error)) from index_error
+                pages=normalize_image_urls(spec['urls'],spec['pageCount'])
+                if not spec.get('countVerified'):raise Unavailable('Page count or order could not be verified.')
+                if j['outputs'] and j.get('imageUrls')!=pages:
+                    raise Unavailable('Public page links changed since earlier output.')
+                def legacy_progress(n,total,speed):
+                    update(status='Downloading',progress=round(85*n/total),speed=round(speed),
+                           message=f'Image pages validated: {n}/{total}.')
+                # The installed Windows package includes both languages.
+                # Preserve original page images and add a searchable layer.
+                language='eng+ara'
+                data,ocr_text,evidence=acquire_image_ocr(pages,check,legacy_progress,self.settings['rate'],language)
+                if j['outputs'] and (j.get('ocrEvidence') or {}).get('imageSha256')!=evidence['imageSha256']:
+                    raise Unavailable('Image bytes changed since earlier output.')
+                if any(f in {'docx','txt'} for f in j['formats']) and not ocr_text.strip():
+                    raise Unavailable('OCR recognized no text; no empty TXT or DOCX was saved.')
+                kind='pdf';title=spec['title']
+                update(acquisitionMethod='legacy-public-pages',imageUrls=pages,expectedPages=len(pages),
+                       imageSource=spec['source'],imageCountVerified=True,ocrLanguage=language,ocrEvidence=evidence)
+                # Distinguish a reconstructed page PDF from a source original.
+                with self.lock:
+                    self.log(j,'0.5-style export: merged '+str(len(pages))+' explicitly downloadable public pages with OCR; generated PDF, not original file.')
+                    self.save()
+        return data,kind,title,ocr_text
     def work(self,j,stop):
         def check():
             if stop.is_set():raise Interrupted()
@@ -432,42 +593,34 @@ class TransferManager:
         def progress(n,total,speed):update(status='Downloading',bytes=n,total=total,speed=round(speed),progress=round(min(85,85*n/total)) if total else None)
         status='Failed';message='';ocr_text=None
         try:
-            if j['sourceType']=='local':
-                data=(self.uploads/j['id']).read_bytes();kind=identify(data,filename=j['source']);title=j['title'];progress(len(data),len(data),0)
-            elif j['sourceType'] in {'imageurls','image_auto'}:
-                spec=None
-                if j['sourceType']=='image_auto':
-                    spec=discover_image_pages(j['source'],check)
-                    if not spec.get('countVerified'):raise Unavailable('Page count or order could not be verified.')
-                    pages=normalize_image_urls(spec['urls'],spec['pageCount'])
-                    if j['outputs'] and j.get('imageUrls')!=pages:raise Unavailable('Discovered image links changed since earlier output.')
-                    update(imageUrls=pages,expectedPages=len(pages),imageSource=spec['source'],imageCountVerified=True)
-                    title=spec['title']
-                else:pages=j['imageUrls'];title=j['title']
-                def image_progress(n,total,speed):
-                    update(status='Downloading',progress=round(85*n/total),speed=round(speed),message=f'Image pages validated: {n}/{total}.')
-                if j.get('ocrLanguage'):
-                    data,ocr_text,evidence=acquire_image_ocr(pages,check,image_progress,self.settings['rate'],j['ocrLanguage'])
-                    if j['outputs'] and j.get('ocrEvidence',{}).get('imageSha256')!=evidence['imageSha256']:raise Unavailable('Image bytes changed since earlier output.')
-                    if any(f in {'docx','txt'} for f in j['formats']) and not ocr_text.strip():raise Unavailable('OCR recognized no text; no empty TXT or DOCX was saved.')
-                    update(ocrEvidence=evidence)
-                else:data=acquire_image_pdf(pages,check,image_progress,self.settings['rate'])
-                kind='pdf'
-                with self.lock:self.log(j,'Verified and merged '+str(len(pages))+' ordered image pages'+(' with OCR' if ocr_text is not None else ''));self.save()
-            elif j['sourceType']=='podcast':
-                data,spec=acquire_episode(j['podcast'],check,progress,self.settings['rate'])
-                kind='mp3';title=safe_name(spec['title'])
-                if j['outputs'] and j['podcast'].get('sha256')!=spec['sha256']:
-                    raise Unavailable('Public podcast audio changed since earlier download.')
-                update(podcast=spec)
-                with self.lock:self.log(j,'Verified public RSS MP3: '+str(spec['duration'])+' seconds');self.save()
-            elif j['sourceType']=='official':
-                data,kind,title,spec=acquire_official(j['source'],check,progress,self.settings['rate'],confirmation=j.get('confirmation'))
-                if j['outputs'] and j.get('official',{}).get('sha256') != spec['sha256']:
-                    raise Unavailable('Official PDF changed since earlier outputs; remove and re-add to avoid mixing editions.')
-                update(official=spec,identityVerified=True,candidates=[])
-                with self.lock:self.log(j,'Verified official PDF (SHA-256): '+spec['publisher']);self.save()
-            else:data,kind,title=self.acquirer(j['source'],check,progress,self.settings['rate'])
+            modes=acquisition_modes(j) if j['sourceType']=='multi' else [j['sourceType']]
+            if j['sourceType']=='multi' and j['outputs']:
+                # A retry may fill missing formats only with the same resolved
+                # method; never combine two editions in one transfer.
+                if j.get('resolvedMode') not in modes:raise Unavailable('The prior acquisition method cannot be verified.')
+                modes=[j['resolvedMode']]
+            elif j['sourceType']=='multi' and j.get('confirmation'):
+                if 'official' not in modes:raise Unavailable('The confirmed publication is no longer selected.')
+                modes=['official']
+            attempted=[]
+            for mode in modes:
+                check();attempted.append(mode);update(attemptedModes=list(attempted))
+                try:
+                    data,kind,title,ocr_text=self._acquire_mode(j,mode,check,progress,update)
+                except PublicMethodNotOffered:
+                    # Only a typed absence on a normal public page may move
+                    # to the next selected method. A challenge, HTTP denial,
+                    # malformed manifest or failed verification stops here.
+                    if mode==modes[-1] or j['outputs']:raise
+                    with self.lock:self.log(j,'Selected public method not offered: '+mode+'; checking next selected method.');self.save()
+                    continue
+                update(resolvedMode=mode)
+                if mode!='official' and j['sourceType']=='multi':
+                    # Keep the requested methods, but never present a pending
+                    # alternate edition as the source of a different result.
+                    with self.lock:
+                        j.pop('official',None);j.pop('identityVerified',None);j.pop('candidates',None)
+                break
             if j.get('customTitle'):title=j['title']
             update(title=title,status='Converting',progress=85,speed=0,bytes=len(data),total=len(data),kind=kind,formatErrors={})
             for i,fmt in enumerate(j['formats']):
@@ -481,7 +634,8 @@ class TransferManager:
                 except Exception as e:
                     with self.lock:j['formatErrors'][fmt]=str(e);self.log(j,f'{fmt.upper()}: {e}')
                 update(progress=85+round(14*(i+1)/len(j['formats'])))
-            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j['sourceType']=='official' else '')
+            check();success=sum(any(x['format']==fmt and Path(x['path']).is_file() for x in j['outputs']) for fmt in j['formats']);status='Completed' if success==len(j['formats']) else 'Partial' if success else 'Failed';message=f'{success}/{len(j["formats"])} formats saved.' + (' Verified official edition.' if j.get('resolvedMode')=='official' else ' Browser-generated PDF.' if j.get('acquisitionMethod')=='legacy-authorized-viewer' else ' Generated from complete public page downloads.' if j.get('acquisitionMethod')=='legacy-public-pages' else '')
+            if success and j.get('acquisitionMethod')=='page-export':message+=f" All {j['viewerEvidence']['pages']} pages exported."
         except Interrupted:status='Interrupted';message='Transfer stopped; resume restarts file acquisition.'
         except TemporaryFailure as e:
             message=str(e)
@@ -501,20 +655,30 @@ class TransferManager:
                 self.log(j,message or status);self.save()
     def snapshot(self):
         with self.lock:
-            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'version':'0.6.15','officialSources':catalog()}
+            return {'jobs':copy.deepcopy(self.jobs),'settings':copy.deepcopy(self.settings),'speed':sum(j['speed'] for j in self.jobs),'samples':copy.deepcopy(self.samples),'logs':copy.deepcopy(self.logs),'office':bool(office_binary()),'officeRuntimeMode':'bundled' if sys.platform=='win32' and getattr(sys,'frozen',False) else 'source','version':VERSION,'officialSources':catalog()}
     def open_path(self,id,index=None):
         with self.lock:
+            self.require_open()
             j=next((j for j in self.jobs if j['id']==id),None)
             if not j:raise ValueError('Transfer not found.')
             path=Path(j['folder'] if index is None else j['outputs'][int(index)]['path'])
             if not path.exists():raise ValueError('The file or folder no longer exists.')
         if os.name=='nt':os.startfile(str(path))
         else:subprocess.Popen(['open' if sys.platform=='darwin' else 'xdg-open',str(path)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    def close(self):
+    def begin_close(self):
         with self.lock:
+            if self.closed:return
             self.closed=True
-            for id,(stop,_) in self.running.items():self.running[id]=(stop,'Paused');stop.set()
+            for id,(stop,_) in self.running.items():
+                self.running[id]=(stop,'Paused');stop.set()
+            # Persist paused state before potentially slow network/worker
+            # cancellation; a subsequent restart must never see active work.
+            for job in self.jobs:
+                if job['status'] in ACTIVE:job.update(status='Paused',speed=0,message='Interrupted by shutdown; resume to restart transfer.')
             self.save()
+    def close(self):
+        self.begin_close()
         self.scheduler.join(1)
         deadline=time.monotonic()+18
         while self.running and time.monotonic()<deadline:time.sleep(.1)
+

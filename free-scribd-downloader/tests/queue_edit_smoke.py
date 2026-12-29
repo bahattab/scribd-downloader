@@ -25,7 +25,7 @@ import sys
 import tempfile
 import time
 import traceback
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -134,13 +134,18 @@ if ($null -eq $actual -or
 
 
 class Engine:
-    def __init__(self, args, scratch, screenshots, launch_number):
+    def __init__(self, args, scratch, screenshots, launch_number, *, preserve_profile=False):
+        self.preserve_profile = preserve_profile
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.data = scratch / "state"
         self.log = (screenshots / f"engine-{launch_number}.log").open("wb")
         env = os.environ.copy()
-        env.update(HOME=str(scratch), USERPROFILE=str(scratch))
+        # Keep the app's own data directory isolated. Live visible-Chrome QA
+        # must also preserve the genuine Windows environment so Chrome can
+        # start normally; the app allocates its own fresh Chrome profile.
+        if not preserve_profile:
+            env.update(HOME=str(scratch), USERPROFILE=str(scratch))
         cmd = [str(args.exe.resolve())] if args.exe else [sys.executable, str(ROOT / "app.py")]
         cmd += ["--data-dir", str(self.data), "--port", str(self.port), "--no-browser"]
         try:
@@ -169,14 +174,27 @@ class Engine:
     def job(self, job_id):
         return next((j for j in self.state()["jobs"] if j["id"] == job_id), None)
 
-    def await_job(self, job_id, predicate, label):
+    def await_job(self, job_id, predicate, label, timeout=40):
         def check():
             job = self.job(job_id)
             return job if job and predicate(job) else None
-        return wait_until(check, label)
+        return wait_until(check, label, timeout=timeout)
 
     def close(self):
         proc = getattr(self, "proc", None)
+        if proc is not None and proc.poll() is None and self.preserve_profile:
+            # The app owns a real browser process; allow its shutdown
+            # handler to clean up its isolated Chrome before terminating.
+            try:
+                token = self.api("/api/session")["token"]
+                request = Request(self.url + "/api/shutdown", data=b"{}",
+                                  headers={"Origin": self.url, "X-FSD-Token": token,
+                                           "Content-Type": "application/json"})
+                with OPENER.open(request, timeout=4) as response:
+                    response.read()
+                proc.wait(timeout=15)
+            except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+                pass
         if proc is not None and proc.poll() is None:
             proc.terminate()
             try:
@@ -284,10 +302,10 @@ def run_test(args, scratch, screenshots, report):
                 expect(page.locator("#addDialog")).to_be_visible()
                 expect(page.locator("#links")).to_have_value("\n".join(LINKS))
                 assert clipboard.get("links") == list(LINKS), clipboard
-                expect(page.locator("#authorized")).to_be_checked()
+                expect(page.locator("#authorized")).to_have_count(0)
                 assert not engine.state()["jobs"] and request_paths.count("/api/add") == 0
                 page.screenshot(path=str(screenshots / "01-auto-clipboard.png"))
-                record("Opening Add auto-imports and deduplicates two valid native clipboard links, excludes unrelated text, and never auto-submits; document authorization is checked by default")
+                record("Opening Add auto-imports and deduplicates two valid native clipboard links, excludes unrelated text, and never auto-submits; the document permission checkbox is absent")
 
                 page.locator("#jobCategory").fill("Initial queue category")
                 page.locator("#jobFolder").fill(str(folder_a))
@@ -340,7 +358,7 @@ def run_test(args, scratch, screenshots, report):
                 set_native_clipboard(NO_LINKS)
                 expect_api(page, engine, "/api/clipboard-links", page.locator("#add").click)
                 expect(page.locator("#jobFolder")).to_have_value(str(folder_a.resolve()))
-                expect(page.locator("#authorized")).to_be_checked()
+                expect(page.locator("#authorized")).to_have_count(0)
                 expect(page.locator("#links")).to_have_value("")
                 page.screenshot(path=str(screenshots / "02-last-folder-reopen.png"))
                 close_add(page)
@@ -366,9 +384,9 @@ def run_test(args, scratch, screenshots, report):
                 expect(page.locator("#rows tr")).to_have_count(2)
                 expect_api(page, engine, "/api/clipboard-links", page.locator("#add").click)
                 expect(page.locator("#jobFolder")).to_have_value(str(folder_a.resolve()))
-                expect(page.locator("#authorized")).to_be_checked()
+                expect(page.locator("#authorized")).to_have_count(0)
                 close_add(page)
-                record("After an actual engine shutdown/restart and fresh browser context, the last save folder and checked default persist")
+                record("After an actual engine shutdown/restart and fresh browser context, the last save folder persists and the permission checkbox stays absent")
 
                 first = page.locator(f'#rows tr[data-id="{first_id}"]')
                 second = page.locator(f'#rows tr[data-id="{second_id}"]')
@@ -499,7 +517,7 @@ def run_test(args, scratch, screenshots, report):
                 expect(page.locator("#rows tr")).to_have_count(3)
                 expect_api(page, engine, "/api/clipboard-links", page.locator("#add").click)
                 expect(page.locator("#jobFolder")).to_have_value(str(folder_b.resolve()))
-                expect(page.locator("#authorized")).to_be_checked()
+                expect(page.locator("#authorized")).to_have_count(0)
                 close_add(page)
                 assert Path(engine.state()["settings"]["folder"]).resolve() == folder_b.resolve()
                 assert engine.job(first_id)["source"] == NEW_LINK

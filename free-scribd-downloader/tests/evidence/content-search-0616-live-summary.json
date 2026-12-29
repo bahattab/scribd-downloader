@@ -1,0 +1,260 @@
+{
+  "runId": 52264864814,
+  "sourceCommit": "3b55e0042b95ef8fe9e0c8b1c4fd370340444074",
+  "artifactId": 18037652680,
+  "version": "0.6.16",
+  "sourceUI": {
+    "actualUI": true,
+    "installedEXE": false,
+    "os": "win32",
+    "search": [
+      {
+        "query": "Research Process",
+        "platform": "scribd",
+        "count": 0,
+        "officialStatus": "unavailable",
+        "browserStatus": "startup-unavailable",
+        "indexStatus": "no-results",
+        "indexSource": null,
+        "indexAttempts": [
+          {
+            "provider": "Bing",
+            "status": "no-results"
+          },
+          {
+            "provider": "DuckDuckGo",
+            "status": "unavailable"
+          }
+        ],
+        "warnings": [
+          "Local browser could not start; tried ordinary public HTML.",
+          "Official catalogue did not return usable public results: Official catalogue returned a security challenge.",
+          "DuckDuckGo public index unavailable: HTTP 202: no document returned."
+        ],
+        "sampleUrls": [],
+        "elapsed": 25.078
+      },
+      {
+        "query": "Research Process",
+        "platform": "slideshare",
+        "count": 0,
+        "officialStatus": "unavailable",
+        "browserStatus": "navigation-unavailable",
+        "indexStatus": "no-results",
+        "indexSource": null,
+        "indexAttempts": [
+          {
+            "provider": "Bing",
+            "status": "no-results"
+          },
+          {
+            "provider": "DuckDuckGo",
+            "status": "unavailable"
+          }
+        ],
+        "warnings": [
+          "Official catalogue did not return usable public results: Official search displayed a challenge or access restriction; stopped.",
+          "DuckDuckGo public index unavailable: HTTP 202: no document returned."
+        ],
+        "sampleUrls": [],
+        "elapsed": 1.75
+      },
+      {
+        "query": "TED Talks Daily",
+        "platform": "everand",
+        "count": 0,
+        "officialStatus": "unavailable",
+        "browserStatus": "navigation-unavailable",
+        "indexStatus": "no-results",
+        "indexSource": null,
+        "indexAttempts": [
+          {
+            "provider": "Bing",
+            "status": "no-results"
+          },
+          {
+            "provider": "DuckDuckGo",
+            "status": "unavailable"
+          }
+        ],
+        "warnings": [
+          "Official catalogue did not return usable public results: Official search displayed a challenge or access restriction; stopped.",
+          "DuckDuckGo public index unavailable: HTTP 202: no document returned."
+        ],
+        "sampleUrls": [],
+        "elapsed": 1.766
+      }
+    ],
+    "allSitesReturnedResults": false,
+    "allOfficialCataloguesReturnedResults": false,
+    "releaseApproval": false,
+    "browserErrors": []
+  },
+  "installedUI": {
+    "actualUI": true,
+    "installedEXE": true,
+    "os": "win32",
+    "search": [
+      {
+        "query": "Research Process",
+        "platform": "scribd",
+        "count": 0,
+        "officialStatus": "unavailable",
+        "browserStatus": "startup-unavailable",
+        "indexStatus": "no-results",
+        "indexSource": null,
+        "indexAttempts": [
+          {
+            "provider": "Bing",
+            "status": "no-results"
+          },
+          {
+            "provider": "DuckDuckGo",
+            "status": "unavailable"
+          }
+        ],
+        "warnings": [
+          "Local browser could not start; tried ordinary public HTML.",
+          "Official catalogue did not return usable public results: Official catalogue returned a security challenge.",
+          "DuckDuckGo public index unavailable: HTTP 202: no document returned."
+        ],
+        "sampleUrls": [],
+        "elapsed": 25.25
+      },
+      {
+        "query": "Research Process",
+        "platform": "slideshare",
+        "count": 0,
+        "officialStatus": "unavailable",
+        "browserStatus": "navigation-unavailable",
+        "indexStatus": "no-results",
+        "indexSource": null,
+        "indexAttempts": [
+          {
+            "provider": "Bing",
+            "status": "no-results"
+          },
+          {
+            "provider": "DuckDuckGo",
+            "status": "unavailable"
+          }
+        ],
+        "warnings": [
+          "Official catalogue did not return usable public results: Official search displayed a challenge or access restriction; stopped.",
+          "DuckDuckGo public index unavailable: HTTP 202: no document returned."
+        ],
+        "sampleUrls": [],
+        "elapsed": 1.75
+      },
+      {
+        "query": "TED Talks Daily",
+        "platform": "everand",
+        "count": 0,
+        "officialStatus": "unavailable",
+        "browserStatus": "navigation-unavailable",
+        "indexStatus": "no-results",
+        "indexSource": null,
+        "indexAttempts": [
+          {
+            "provider": "Bing",
+            "status": "no-results"
+          },
+          {
+            "provider": "DuckDuckGo",
+            "status": "unavailable"
+          }
+        ],
+        "warnings": [
+          "Official catalogue did not return usable public results: Official search displayed a challenge or access restriction; stopped.",
+          "DuckDuckGo public index unavailable: HTTP 202: no document returned."
+        ],
+        "sampleUrls": [],
+        "elapsed": 1.797
+      }
+    ],
+    "allSitesReturnedResults": false,
+    "allOfficialCataloguesReturnedResults": false,
+    "releaseApproval": false,
+    "browserErrors": []
+  },
+  "legacyPageFixture": {
+    "ok": true,
+    "source": "https://raw.githubusercontent.com/bahattab/scribd-downloader/19f95912c1ef9e13f6cf43150de8c779e15d3867/free-scribd-downloader/tests/fixtures/ocr-index.html",
+    "scope": "original publicly posted project fixture over HTTPS, not a platform original",
+    "releaseGatePassed": false,
+    "status": "Completed",
+    "reason": "3/3 formats saved. Generated from complete public page downloads.",
+    "method": "legacy-public-pages",
+    "pages": 2,
+    "checks": {
+      "legacyAutomatic": true,
+      "declaredPagesVerified": true,
+      "pdfPageOrder": true,
+      "textOutputs": true,
+      "recognizedTwoPages": true
+    }
+  },
+  "installedOffline": {
+    "ok": true,
+    "noExternalPath": true,
+    "outboundBlocked": true,
+    "activeStoreExactExecutableRulesVerified": true,
+    "windowsFirewallProfilesEnabled": true,
+    "exitCode": 0,
+    "app": {
+      "ok": true,
+      "frozenWindows": true,
+      "checks": {
+        "bundledOffice": true,
+        "bundledOcr": true,
+        "docxPdf": true,
+        "pptxPdf": true,
+        "txtPdf": true,
+        "ocrLanguages": true,
+        "ocrEnglish": true,
+        "ocrArabicMixed": true,
+        "ocrImagePreserved": true,
+        "ocrDocxTxt": true
+      },
+      "fixtureSource": "original local QA fixtures",
+      "remoteAcquisition": false
+    },
+    "temporaryRulesRemoved": true
+  },
+  "nativeClose": {
+    "ok": true,
+    "guiSubsystem": true,
+    "nativeWindowClosed": true,
+    "engineStopped": true,
+    "runtimeRemoved": true,
+    "closeSeconds": 4.5
+  },
+  "installedFullQA": {
+    "ok": true,
+    "installed": true,
+    "offline": true,
+    "nativeClose": true,
+    "uninstalled": true
+  },
+  "releaseGate": {
+    "installedAllThree": false,
+    "sourceAllThree": false,
+    "livePassed": false,
+    "releaseApproval": false
+  },
+  "installer": {
+    "name": "Free-Scribd-Downloader-0.6.16-Windows-Setup.exe",
+    "bytes": 348760082,
+    "sha256": "894c92c997e120cb9ce3a5ccda4a4ea2d5181d10a24a94dd08e18116e375a946",
+    "published": false,
+    "binaryRetainedInQAArtifact": false
+  },
+  "viewerObservation": {
+    "source": "https://www.scribd.com/document/493650750/Research-Process",
+    "viewerExport": "unavailable",
+    "completed": false,
+    "releaseApproval": false,
+    "reason": "0.5 viewer export stopped: Scribd did not explicitly offer an anonymous original download for this document.",
+    "error": "Unavailable"
+  }
+}

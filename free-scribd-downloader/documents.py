@@ -1,12 +1,13 @@
 """Authorization-respecting document acquisition and conversion."""
 from __future__ import annotations
-import http.client, socket, ssl, ipaddress, re, time, zipfile, io, shutil, subprocess, os, tempfile
+import http.client, socket, ssl, ipaddress, re, time, zipfile, io, shutil, subprocess, os, tempfile, signal, sys
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urljoin, unquote, quote
 from email.message import Message
 from xml.etree import ElementTree as ET
 
+VERSION = '0.7.0'
 MAX_SIZE = 50 * 1024 * 1024
 EXTS = {'pdf','docx','txt','pptx'}
 FORMATS = {'pdf','docx','txt'}
@@ -45,6 +46,22 @@ def explicit_file(path):
     return Path(path).suffix.lower().lstrip('.') in EXTS
 
 class Unavailable(Exception): pass
+class PublicMethodNotOffered(Unavailable):
+    """A normal public page explicitly lacks this optional acquisition method.
+
+    Never use for access denial, incomplete/ambiguous content, or transport errors.
+    """
+
+class NoPublicDownloadLink(Unavailable):
+    """A normal public platform HTML page did not offer a whole-file link.
+
+    The original response can be checked for explicitly offered complete page
+    downloads by the queue. HTTP errors, failed challenges, and failed file
+    transfers never produce this exception.
+    """
+    def __init__(self,message,source,final,html,mime):
+        super().__init__(message)
+        self.source,self.final,self.html,self.mime=source,final,html,mime
 class Interrupted(Exception): pass
 class TemporaryFailure(Exception): pass
 
@@ -94,7 +111,7 @@ class PinnedHTTPS(http.client.HTTPSConnection):
         try: self.sock=self._context.wrap_socket(conn,server_hostname=self.host)
         except BaseException: conn.close(); raise
 
-def fetch(url, check, progress, rate=0, *, max_size=MAX_SIZE, accept=None, url_validator=checked_url):
+def fetch(url, check, progress, rate=0, *, max_size=MAX_SIZE, accept=None, url_validator=checked_url, post=None):
     for _ in range(5):
         check();url=url_validator(url);p=urlsplit(url)
         # Resolve once and pin the selected public address; never follow private redirects.
@@ -105,8 +122,9 @@ def fetch(url, check, progress, rate=0, *, max_size=MAX_SIZE, accept=None, url_v
         address=next((ip for ip in addresses if ':' not in ip),addresses[0]); conn=PinnedHTTPS(p.hostname,address)
         try:
             path=quote(p.path or '/',safe="/%:@!$&'()*+,;=-._~")+('?' + quote(p.query,safe="%=&?/:+!$'()*;,.-_~") if p.query else '')
-            conn.request('GET',path,headers={'User-Agent':'Free-Scribd-Downloader/0.6.8','Accept':accept or 'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html,application/json,application/atom+xml','Accept-Encoding':'identity','Connection':'close'})
+            conn.request('GET' if post is None else 'POST',path,body=post,headers={**({'Content-Type':'application/json'} if post is not None else {}),'User-Agent':'Free-Scribd-Downloader/'+VERSION,'Accept':accept or 'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/html,application/json,application/atom+xml','Accept-Encoding':'identity','Connection':'close'})
             res=conn.getresponse()
+            if post is not None and 300<=res.status<400:raise Unavailable('Unexpected redirect.')
             if res.status in (301,302,303,307,308):
                 loc=res.getheader('Location');
                 if not loc: raise Unavailable('Redirect without a destination.')
@@ -183,6 +201,8 @@ class PublicLinks(HTMLParser):
                     try:
                         p=urlsplit(href);path=unquote(p.path)
                         if p.scheme not in ('','https') or BLOCKED_ROUTE.search(path):raise ValueError()
+                        # A posted individual image is not the whole document.
+                        if re.search(r'\.(?:png|jpe?g)$',path,re.I):raise ValueError()
                         if explicit_file(path) or 'download' in a or a.get('type','').split(';')[0].lower() in DOCUMENT_MIME or PUBLIC_DOWNLOAD.fullmatch(path):
                             if href not in self.links:self.links.append(href)
                             if 'download' in a or a.get('type','').split(';')[0].lower() in DOCUMENT_MIME:self.explicit_downloads.add(href)
@@ -232,12 +252,19 @@ def acquire(url,check,progress,rate=0,transport=fetch):
     title=safe_name(filename or name_for_url(final))
     if html_type(mime,data):
         p=urlsplit(final)
-        if not (scribd_host(p.hostname) or slideshare_host(p.hostname)):raise Unavailable('Not a direct document link. Open the official source to download or import a permitted file.')
+        if not (scribd_host(p.hostname) or slideshare_host(p.hostname)):
+            message='Not a direct document link. Open the official source to download or import a permitted file.'
+            # An explicitly posted, standalone publisher HTML page index may
+            # also be a normal input. Its manifest is validated by the queue.
+            if p.path.lower().endswith(('.html','.htm')):
+                raise NoPublicDownloadLink(message,url,final,data,mime)
+            raise Unavailable(message)
         platform='SlideShare' if slideshare_host(p.hostname) else 'Scribd'
         parser=PublicLinks();parser.feed(data.decode('utf-8','replace'));parser.close()
         if not parser.links:
-            if parser.controls:raise Unavailable(platform+' shows a download control, but no direct anonymous file link. Open the source to use its official download option.')
-            raise Unavailable(platform+' did not offer a public anonymous download link. Open the source or import a permitted file.')
+            message=(platform+' shows a download control, but no direct anonymous file link. Open the source to use its official download option.' if parser.controls else
+                     platform+' did not offer a public anonymous download link. Open the source or import a permitted file.')
+            raise NoPublicDownloadLink(message,url,final,data,mime)
         transient=None
         for link in parser.links[:5]:
             check()
@@ -282,21 +309,86 @@ def extract_text(data,kind,check):
     return result
 
 def office_binary():
-    paths=[shutil.which('soffice'),shutil.which('libreoffice'),str(Path(os.environ.get('ProgramFiles','C:/Program Files'))/'LibreOffice/program/soffice.exe'),'/Applications/LibreOffice.app/Contents/MacOS/soffice'];return next((p for p in paths if p and Path(p).is_file()),None)
+    """Prefer the packaged private runtime; frozen Windows never searches PATH."""
+    if sys.platform=='win32':
+        frozen=bool(getattr(sys,'frozen',False))
+        base=(Path(sys.executable).resolve().parent/'office' if frozen
+              else Path(__file__).resolve().parent/'build'/'office-runtime')
+        candidates=[base/'program'/'soffice.com', base/'program'/'soffice.exe']
+        if frozen:
+            # A damaged package must report missing bundled runtime rather
+            # than silently execute software from an ambient user PATH.
+            return next((str(p) for p in candidates if p.is_file()),None)
+        for variable in ('ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA'):
+            root=os.environ.get(variable)
+            if root and Path(root).is_absolute():
+                install=Path(root)/'LibreOffice'/'program'
+                candidates.extend((install/'soffice.com',install/'soffice.exe'))
+        candidates.extend(Path(p).resolve() for p in
+                          (shutil.which('soffice.com'),shutil.which('soffice'),shutil.which('libreoffice')) if p)
+        return next((str(p) for p in candidates if p.is_file()),None)
+    paths=[shutil.which('soffice'),shutil.which('libreoffice'),'/Applications/LibreOffice.app/Contents/MacOS/soffice']
+    return next((str(Path(p).resolve()) for p in paths if p and Path(p).is_file()),None)
+
+def office_environment(binary):
+    """Keep Windows conversion app-local; inherit the OS, not developer PATH."""
+    env=os.environ.copy()
+    for key in ('UNO_PATH','URE_BOOTSTRAP','UNO_TYPES','UNO_SERVICES','PYTHONHOME','PYTHONPATH'):
+        env.pop(key,None)
+    if sys.platform=='win32' and getattr(sys,'frozen',False):
+        system=Path(env.get('SystemRoot','C:/Windows'))
+        env['PATH']=os.pathsep.join((str(Path(binary).parent),str(system/'System32'),str(system)))
+    if getattr(sys,'frozen',False) and sys.platform!='win32':
+        original=env.get('LD_LIBRARY_PATH_ORIG')
+        if original is None:env.pop('LD_LIBRARY_PATH',None)
+        else:env['LD_LIBRARY_PATH']=original
+    return env
+
+def stop_owned_office_process(proc):
+    """Stop only the converter launched for a private temporary profile."""
+    if proc.poll() is None:
+        try:
+            if os.name=='nt':
+                # The unique profile prevents reuse of an existing Office
+                # session. Taskkill is restricted to our still-live launcher.
+                subprocess.run(['taskkill','/PID',str(proc.pid),'/T','/F'],
+                               stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                               timeout=2,check=False,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            else:
+                os.killpg(proc.pid,signal.SIGKILL)
+        except (OSError,subprocess.SubprocessError):pass
+        if proc.poll() is None:
+            try:proc.kill()
+            except OSError:pass
+    try:proc.wait(timeout=1)
+    except (OSError,subprocess.SubprocessError):pass
 
 def make_pdf(data,kind,check):
     binary=office_binary()
-    if not binary:raise Unavailable('Install LibreOffice for DOCX, PPTX or TXT → PDF conversion.')
+    if not binary:
+        if sys.platform=='win32' and getattr(sys,'frozen',False):
+            raise Unavailable('Bundled Office runtime is missing. Reinstall the complete application.')
+        raise Unavailable('Source/developer mode requires LibreOffice for DOCX, PPTX or TXT → PDF conversion.')
     # Never run macros; do not load office files with external resource relationships.
     if kind in ('docx','pptx'):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for n in z.namelist():
+                if 'vbaproject' in n.lower() or 'vbadata' in n.lower():raise Unavailable('Macro-enabled Office resources are not supported.')
                 if n.endswith('.rels'):
                     for rel in ET.fromstring(z.read(n)):
                         if rel.attrib.get('TargetMode')=='External' and not rel.attrib.get('Type','').endswith('/hyperlink'):raise Unavailable('External Office resources are not supported.')
     with tempfile.TemporaryDirectory(prefix='fsd-convert-') as folder:
         d=Path(folder);src=d/f'input.{kind}';src.write_bytes(data)
-        p=subprocess.Popen([binary,'-env:UserInstallation='+ (d/'profile').as_uri(),'--headless','--convert-to','pdf','--outdir',str(d),str(src)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        profile=d/'profile';user=profile/'user';user.mkdir(parents=True)
+        # A fresh profile never inherits trusted macro locations or user
+        # settings from another Office installation. Highest macro security.
+        (user/'registrymodifications.xcu').write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<oor:items xmlns:oor="http://openoffice.org/2001/registry">'
+            '<item oor:path="/org.openoffice.Office.Common/Security/Scripting">'
+            '<prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>'
+            '</item></oor:items>',encoding='utf-8')
+        p=subprocess.Popen([binary,'-env:UserInstallation='+profile.as_uri(),'--headless','--nologo','--nodefault','--norestore','--convert-to','pdf','--outdir',str(d),str(src)],cwd=str(Path(binary).parent),env=office_environment(binary),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),start_new_session=os.name!='nt')
         start=time.monotonic()
         try:
             while p.poll() is None:
@@ -307,7 +399,7 @@ def make_pdf(data,kind,check):
             if p.returncode or not out.exists() or out.stat().st_size>MAX_SIZE:raise Unavailable('LibreOffice conversion failed.')
             pdf=out.read_bytes();identify(pdf);return pdf
         finally:
-            if p.poll() is None:p.kill();p.wait()
+            stop_owned_office_process(p)
 
 def convert(data,kind,target,check):
     check()
@@ -338,3 +430,4 @@ def save_unique(folder,title,extension,data,check,max_size=MAX_SIZE):
             return str(out)
         except BaseException:out.unlink(missing_ok=True);raise
     raise Unavailable('Too many duplicate filenames.')
+

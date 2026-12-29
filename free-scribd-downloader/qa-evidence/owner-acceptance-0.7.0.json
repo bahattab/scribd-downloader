@@ -1,0 +1,14 @@
+{
+  "version": "0.7.0",
+  "accepted": true,
+  "sites": [
+    "scribd",
+    "slideshare"
+  ],
+  "date": "2026-12-29",
+  "reportedBy": "repository owner",
+  "scope": "search and download with the trial installer on an ordinary Windows computer",
+  "trialCommit": "d62ae9dd440279f54e31c1bca4e4134d166d6ee4",
+  "trialArtifact": "https://github.com/bahattab/scribd-downloader/actions/runs/52396014941/artifacts/18092478026",
+  "note": "Reported result. No files or logs from that computer were collected."
+}

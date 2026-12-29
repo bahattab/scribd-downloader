@@ -11,7 +11,7 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import unquote, urljoin, urlsplit
 from documents import (BLOCKED_ROUTE, DOWNLOAD_LABEL, AUTH_LABEL, SCRIBD_PAGE,
-                       Unavailable, checked_url, fetch, html_type, name_for_url,
+                       Unavailable, PublicMethodNotOffered, checked_url, fetch, html_type, name_for_url,
                        public_image_url, safe_name, scribd_host, slideshare_host)
 from remote_images import MAX_REMOTE_IMAGES, normalize_image_urls
 
@@ -26,6 +26,8 @@ _LOCK_LABEL = re.compile(r'\b(?:locked|members?[ -]only|paywall|restricted|subsc
 _HIDDEN_CLASS = re.compile(r'(?:^|[\s_-])(?:hidden|disabled|locked|premium|paywall|preview|blurred|offscreen|restricted)(?:$|[\s_-])|(?:^|\s)(?:sr-only|d-none)(?:$|\s)',re.I)
 _HIDE_STYLE = re.compile(r'(?:display\s*:\s*none\b|visibility\s*:\s*(?:hidden|collapse)\b|opacity\s*:\s*0(?:\.0*)?\s*(?:!important\s*)?(?:;|$))',re.I)
 _CHALLENGE = re.compile(r'\b(?:client challenge|just a moment|access denied|attention required|verify (?:that )?you are human|captcha|security check|checking your browser|cloudflare challenge)\b|^\s*(?:sign\s*in|log\s*in)\b',re.I)
+# Specific download gates, rather than generic account/navigation labels.
+_DOWNLOAD_GATE = re.compile(r'\b(?:upload (?:a document )?to download|start (?:a |your )?(?:[0-9]+[- ]day )?free trial|(?:sign|log)[ -]?in to download|subscribe to download|download requires (?:a )?(?:membership|subscription)|download this document.*requires (?:a )?(?:membership|subscription))\b|تسجيل الدخول للتنزيل|اشترك للتنزيل',re.I)
 _CHALLENGE_ATTR = re.compile(r'(?:^|[\s_-])(?:cf-challenge|challenge-form|challenge-running|captcha-container|human-verification)(?:$|[\s_-])',re.I)
 _VOID = {'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
 _HIDDEN_TAGS = {'script','style','template','noscript','head','iframe','svg','object','embed','picture','video','audio'}
@@ -112,6 +114,7 @@ class _PageIndex(HTMLParser):
         self.access_blocked=False
         self.base_href=False
         self.malformed=False
+        self.visible_tail=''
 
     def handle_starttag(self,tag,attrs):
         a={k:(v if v is not None else '') for k,v in attrs}
@@ -152,6 +155,11 @@ class _PageIndex(HTMLParser):
             self.title=(self.title+data)[:500]
         if self.stack and self.stack[-1][1]:
             return
+        # Also detect a gate whose label is split across inline elements.
+        visible=' '.join((self.visible_tail+' '+data).split())
+        if _DOWNLOAD_GATE.search(visible):
+            self.access_blocked=True
+        self.visible_tail=visible[-160:]
         if self.anchor is not None:
             # A huge label cannot be a meaningful explicit numbered download.
             if sum(map(len,self.anchor[1]))<1000:
@@ -238,7 +246,8 @@ def _ordered_pages(parser,source):
         if len(numbered)>MAX_REMOTE_IMAGES:
             raise Unavailable('Public image indexes may contain at most 500 pages.')
     if not numbered:
-        raise Unavailable('No explicitly downloadable, numbered public publisher image pages were found.')
+        error=PublicMethodNotOffered if parser.title.strip() else Unavailable
+        raise error('No explicitly downloadable, numbered public publisher image pages were found.')
     if declared_scopes and not set.intersection(*declared_scopes):
         raise Unavailable('The public image downloads belong to separate index sections.')
     if len(counts)!=1:
@@ -269,17 +278,36 @@ def discover_image_pages(source,check,transport=fetch):
     check()
     payload,mime,_,final=transport(canonical,check,lambda *_:None,0,max_size=_MAX_HTML,
             accept='text/html,application/xhtml+xml,text/plain',url_validator=same_document_url)
-    check()
-    try:
-        final=same_document_url(final)
-    except ValueError as exc:
-        raise Unavailable('The source redirected to a different or restricted document.') from exc
+    return image_manifest_from_response(canonical,final,payload,mime,check)
+
+
+def parse_public_page(payload,mime,check):
     if len(payload)>_MAX_HTML or not html_type(mime,payload):
         raise Unavailable('The source is not a public HTML page image index.')
     parser=_PageIndex()
     parser.feed(payload.decode('utf-8-sig','replace'))
     parser.close()
     check()
+    if parser.access_blocked or _CHALLENGE.search(parser.title):
+        raise Unavailable('The source requires access verification or membership; no page images acquired.')
+    return parser
+
+def image_manifest_from_response(source,final,payload,mime,check):
+    """Inspect the same ordinary public HTML response; do not re-fetch it.
+
+    This is shared by explicit image mode and the 0.5-style queue fallback.
+    It validates identity and count before retrieving even one page.
+    """
+    check()
+    try:
+        canonical=image_source_url(source)
+        final=image_source_url(final)
+        if _source_identity(final)!=_source_identity(canonical):
+            raise ValueError('The source redirected to a different document.')
+    except ValueError as exc:
+        raise Unavailable('The source redirected to a different or restricted document.') from exc
+    parser=parse_public_page(payload,mime,check)
     urls=_ordered_pages(parser,final)
     return {'urls':urls,'source':final,'pageCount':len(urls),
             'title':safe_name(parser.title or name_for_url(final)),'countVerified':True}
+
