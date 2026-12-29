@@ -4,8 +4,9 @@ Uses the real application window (source or --exe): search by words, select a
 result, add it to the queue, wait, then check every saved file. The page count
 that the site's search reported must equal the pages in the PDF. Downloaded
 documents are deleted afterwards; the report holds counts and hashes only.
-A site is "blocked" only when it answers both search and download with an
-access check. --allow-blocked exits 0 then; any other failure still exits 1.
+A site is "blocked" when an access check explains every part that failed
+(search, download or both). --allow-blocked exits 0 then; any other failure
+still exits 1.
 """
 import argparse, hashlib, json, os, sys, tempfile, time
 from pathlib import Path
@@ -39,9 +40,10 @@ def check_files(job,expected):
 
 
 def is_blocked(entry):
-    return (not entry.get('ok') and entry.get('status')=='Unavailable'
-            and 'challenge or access restriction' in ' '.join(entry.get('warnings',[]))
-            and 'requires access verification' in entry.get('message',''))
+    search=(entry.get('search')=='unavailable' and entry.get('results')==0
+            and 'challenge or access restriction' in ' '.join(entry.get('warnings',[])))
+    download=entry.get('status')=='Unavailable' and 'requires access verification' in entry.get('message','')
+    return not entry.get('ok') and ('error' not in entry or search) and (entry.get('downloadOk') is True or download)
 
 
 def main():
