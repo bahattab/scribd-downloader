@@ -25,10 +25,19 @@ GO=lambda:None
 ENGLISH='The quick brown fox 4826 & <b>tag</b>'
 ARABIC='جامعة الملك عبد العزيز في جدة ٢٠٢٦'
 LINES=[ENGLISH,ARABIC,'لا إله إلا الله، الإسلام والأخلاق','العدد 1234 من أصل 5,678 صفحة','البحث العلمي Research Process في SPSS نسخة 27',
-       'مُحَمَّدٌ رَسُولُ اللهِ','Hello مرحبا بكم World 42','التاريخ 1446/05/12 هـ']
+       'جامعة الملك عبد العزيز','النتائج جيّدة (2019) ثمّ أُعيدت','Hello مرحبا بكم World 42','التاريخ 1446/05/12 هـ']
 TEXT='\n'.join(LINES)
 TXT=TEXT.encode('utf-8-sig')
 flat=lambda text:unicodedata.normalize('NFC',' '.join(text.split()))
+
+
+def common(first,second):
+    """Length of the longest common subsequence: words that kept their order."""
+    row=[0]*(len(second)+1)
+    for a in first:
+        last=0
+        for n,b in enumerate(second):last,row[n+1]=row[n+1],last+1 if a==b else max(row[n+1],row[n])
+    return row[-1]
 
 
 def saved(document):
@@ -272,7 +281,7 @@ class RealConversionTests(unittest.TestCase):
     """Convert with the programs that are really installed on this computer."""
     def check_matrix(self,converter):
         source={'txt':TXT,'docx':sample_docx(),'pptx':sample_pptx()};expected=[ENGLISH,ARABIC]
-        with only(converter),patch.object(converters,'_browsers',browsers):
+        with only(converter),patch.object(converters,'_browsers',return_value=browsers()):
             for kind,data in list(source.items()):
                 if kind=='pptx' and converter=='browser':continue
                 with self.subTest(converter=converter,source=kind):
@@ -280,6 +289,12 @@ class RealConversionTests(unittest.TestCase):
                     for line in LINES if kind=='txt' else expected:self.assertIn(flat(line),words)
                     if kind=='pptx':self.assertEqual(len(PdfReader(io.BytesIO(pdf)).pages),2)
                     if kind=='docx':self.assertEqual(sum(len(p.images) for p in PdfReader(io.BytesIO(pdf)).pages),1)
+            # Forty wrapped lines: wrapping, brackets, numbers and Latin words.
+            words=('أظهرت النتائج أنّ التعليم الإلكتروني (2019) يؤثّر في الأداء Research method لدى الطلبة بنسبة 15% من العيّنة، '
+                   'ولا يختلف الأثر باختلاف الجامعة؛ لأنّ الأدوات واحدة في SPSS 27 كما ذكر الباحثان. '*20).split()
+            with self.subTest(converter=converter,source='long Arabic text'):
+                read=extract_text(convert(' '.join(words).encode(),'txt','pdf',GO),'pdf',GO).split()
+                self.assertGreater(common(words,read)/len(words),.95)
             for kind,data in source.items():
                 for target in {'docx','pptx','txt'}-{kind}:
                     with self.subTest(converter=converter,source=kind,target=target):

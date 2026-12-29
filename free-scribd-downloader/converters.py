@@ -164,7 +164,8 @@ def _rtl_line(chars):
 
     PDFs store such lines in different orders, so the stored order is not used.
     `chars` holds (character, box). A space without width was added by PDFium:
-    its place is unreliable, so it only separates groups of letters.
+    its place is unreliable, so it only separates groups of letters. A gap
+    is a space, and more easily so between letters that are not stored side by side.
     """
     middle=lambda b:(b[0]+b[2])/2
     visible=[b for c,b in chars if not c.isspace()]
@@ -182,16 +183,32 @@ def _rtl_line(chars):
             clusters[-1][0]=pair[::-1] if re.fullmatch('[\u0622\u0623\u0625\u0627]\u0644',pair) else pair
         else:clusters.append([char,box,'',group])
     letters=[c for c in clusters if not c[0].isspace()]
+    def owner(box):
+        """The letter under a vowel mark.
+
+        One glyph can hold a letter and its marks. PDFium then cuts the box of
+        the glyph into equal parts, with the letter on the right.
+        """
+        def score(cluster):
+            other=cluster[1];gap=other[0]-box[2];width=box[2]-box[0]
+            if abs(other[1]-box[1])<.05 and abs(other[3]-box[3])<.05 and abs(other[2]-other[0]-width)<.05 and -.05<=gap<=2*width:return (0,gap)
+            return (1+max(other[0]-middle(box),middle(box)-other[2],0),abs(middle(other)-middle(box)))
+        return min(letters,key=score)
+    left={}  # a letter reaches as far as the parts of its glyph
     for char,box in marks:
         if letters:
-            base=min(letters,key=lambda c:(max(c[1][0]-middle(box),middle(box)-c[1][2],0),abs(middle(c[1])-middle(box))))
+            base=owner(box);left[id(base)]=min(left.get(id(base),base[1][0]),box[0])
             base[2]=char+base[2] if char=='\u0651' else base[2]+char  # shadda comes first
+    for place,cluster in enumerate(clusters):
+        cluster.append(place)
+        if id(cluster) in left:cluster[1]=(left[id(cluster)],)+tuple(cluster[1][1:])
     clusters.sort(key=lambda c:middle(c[1]))
     cells=[]
-    for n,(char,box,extra,group) in enumerate(clusters):
+    for n,(char,box,extra,group,place) in enumerate(clusters):
         if n:
             before=clusters[n-1]
-            if group!=before[3] and not char.isspace() and not before[0].isspace() and box[0]-before[1][2]>.1*height:cells.append(' ')
+            together=group==before[3] and abs(place-before[4])==1
+            if not char.isspace() and not before[0].isspace() and box[0]-before[1][2]>(.2 if together else .15)*height:cells.append(' ')
         cells.append(char+extra)  # a ligature with its vowel marks is one cell
     text=_reading_order(cells)
     # A space drawn over a neighbouring bracket or colon can land on its wrong side.
@@ -201,16 +218,31 @@ def _rtl_line(chars):
 
 def _page_text(textpage):
     """Text of one PDF page in reading order."""
+    import ctypes
     import pypdfium2.raw as raw
     chars=[chr(raw.FPDFText_GetUnicode(textpage,i)) for i in range(textpage.count_chars())]
-    out=[];start=0
-    for end in [i for i,c in enumerate(chars) if c=='\n']+[len(chars)]:
-        line=''.join(chars[start:end])
-        if _RTL.search(line):
-            line=_rtl_line([(chars[i],textpage.get_charbox(i,loose=True)) for i in range(start,end) if chars[i] not in '\r\0'])
-        out.append(line);start=end+1
+    if not _RTL.search(''.join(chars)):lines=[''.join(chars)]
+    else:
+        x,y=ctypes.c_double(),ctypes.c_double();lines=[];previous=None;start=0
+        for end in [i for i,c in enumerate(chars) if c=='\n']+[len(chars)]:
+            cells=[(chars[i],textpage.get_charbox(i,loose=True)) for i in range(start,end) if chars[i] not in '\r\0']
+            boxes=[(i,textpage.get_charbox(i,loose=True)) for i in range(start,end) if not chars[i].isspace() and chars[i]!='\0']
+            here=None
+            if boxes:
+                raw.FPDFText_GetCharOrigin(textpage,boxes[0][0],x,y)
+                here=[y.value,min(b[0] for _,b in boxes),max(b[2] for _,b in boxes),max(b[3] for _,b in boxes)-min(b[1] for _,b in boxes)]
+            # PDFium can cut one Arabic line into pieces. Pieces on the same
+            # baseline without a wide gap are one line; a space without width
+            # keeps their letters apart until the gaps are measured.
+            if here and previous and abs(here[0]-previous[0])<.5 and _RTL.search(''.join(c for c,_ in lines[-1]+cells)) \
+                    and 0<=max(here[1]-previous[2],previous[1]-here[2])+.5<=1.2*max(here[3],previous[3])+.5:
+                lines[-1]+=[(' ',(0,0,0,0))]+cells
+                previous=[here[0],min(here[1],previous[1]),max(here[2],previous[2]),max(here[3],previous[3])]
+            else:lines.append(cells);previous=here
+            start=end+1
+        lines=[_rtl_line(line) if _RTL.search(''.join(c for c,_ in line)) else ''.join(c for c,_ in line) for line in lines]
     # U+FFFE is PDFium's mark for a hyphen at the end of a line.
-    text='\n'.join(out).replace('\r','').replace('\ufffe','-')
+    text='\n'.join(lines).replace('\r','').replace('\ufffe','-')
     return CONTROL.sub('',text.encode('utf-16-le','surrogatepass').decode('utf-16-le','replace'))
 
 
@@ -275,7 +307,8 @@ def build_docx(parts,check,font=None):
     doc=Document()
     if font:
         style=doc.styles['Normal'];style.font.name=font
-        style.element.rPr.rFonts.set(qn('w:cs'),font)
+        # Arabic letters need a proportional font; fixed widths pull words apart.
+        style.element.rPr.rFonts.set(qn('w:cs'),'Arial')
     for index,part in enumerate(parts):
         if index:doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
         for line in part.splitlines():
@@ -705,6 +738,7 @@ body{margin:0;font:12pt/1.5 Calibri,Carlito,"Segoe UI",Tahoma,"Noto Sans Arabic"
 p,h1,h2,h3,h4,h5,h6,li,td,th,pre{unicode-bidi:plaintext;text-align:start}
 h1,h2,h3,h4,h5,h6{break-after:avoid}
 pre{margin:0;white-space:pre-wrap;font:10.5pt/1.45 Consolas,"Courier New","DejaVu Sans Mono","Noto Sans Arabic",monospace}
+pre.rtl{font-family:Arial,"Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif}
 img{max-width:100%%;height:auto}
 table{border-collapse:collapse;max-width:100%%}td,th{border:1px solid #999;padding:3pt 6pt;vertical-align:top}td p,th p{margin:0}
 hr.page{break-after:page;border:0;margin:0;height:0}
@@ -715,7 +749,8 @@ def printable_html(data,kind,check):
     """Static page without scripts, remote addresses or local file links."""
     if kind=='txt':
         text=CONTROL.sub('',data.decode('utf-8-sig'))
-        return _PAGE%('rtl' if is_rtl(text) else 'ltr','<pre>'+html.escape(text)+'</pre>')
+        lines=[f'<pre{" class=rtl" if _RTL.search(line) else ""}>{html.escape(line) or "<br>"}</pre>' for line in text.splitlines()]
+        return _PAGE%('rtl' if is_rtl(text) else 'ltr',''.join(lines))
     import mammoth
     from lxml import html as markup
     body=mammoth.convert_to_html(io.BytesIO(data),style_map="br[type='page'] => hr.page").value
