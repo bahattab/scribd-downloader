@@ -393,7 +393,7 @@ def run_test(args, scratch, out, report):
                     found=find_job(pending['id'])
                     assert found["identityVerified"] and found["official"]["identifier"]=="1706.03762v1"
                     assert not found["official"]["exactScribdFile"] and found["official"]["identityBasis"]!="identifier_from_link"
-                    assert set(o["format"] for o in found["outputs"])=={"pdf","docx","txt"}
+                    assert set(o["format"] for o in found["outputs"])=={"pdf","docx","pptx","txt"}
                     for output in found["outputs"]:
                         assert Path(output["path"]).is_file() and Path(output["path"]).stat().st_size>0
                     expect(page.locator("[data-open=official]")).to_be_visible()
