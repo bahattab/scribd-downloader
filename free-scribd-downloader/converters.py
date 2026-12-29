@@ -228,6 +228,9 @@ def _page_text(textpage):
             cells=[(chars[i],textpage.get_charbox(i,loose=True)) for i in range(start,end) if chars[i] not in '\r\0']
             boxes=[(i,textpage.get_charbox(i,loose=True)) for i in range(start,end) if not chars[i].isspace() and chars[i]!='\0']
             here=None
+            if not boxes and previous and cells:
+                # A space drawn on its own must not separate the pieces around it.
+                start=end+1;continue
             if boxes:
                 raw.FPDFText_GetCharOrigin(textpage,boxes[0][0],x,y)
                 here=[y.value,min(b[0] for _,b in boxes),max(b[2] for _,b in boxes),max(b[3] for _,b in boxes)-min(b[1] for _,b in boxes)]
@@ -235,7 +238,7 @@ def _page_text(textpage):
             # baseline without a wide gap are one line; a space without width
             # keeps their letters apart until the gaps are measured.
             if here and previous and abs(here[0]-previous[0])<.5 and _RTL.search(''.join(c for c,_ in lines[-1]+cells)) \
-                    and 0<=max(here[1]-previous[2],previous[1]-here[2])+.5<=1.2*max(here[3],previous[3])+.5:
+                    and -.25*max(here[3],previous[3])<=max(here[1]-previous[2],previous[1]-here[2])<=1.2*max(here[3],previous[3]):
                 lines[-1]+=[(' ',(0,0,0,0))]+cells
                 previous=[here[0],min(here[1],previous[1]),max(here[2],previous[2]),max(here[3],previous[3])]
             else:lines.append(cells);previous=here
@@ -734,7 +737,7 @@ _PAGE='''<!doctype html><html dir="%s"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <title></title><style>
 @page{size:A4;margin:18mm}
-body{margin:0;font:12pt/1.5 Calibri,Carlito,"Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif;overflow-wrap:anywhere}
+body{margin:0;font:12pt/1.5 Arial,"Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif;overflow-wrap:anywhere}
 p,h1,h2,h3,h4,h5,h6,li,td,th,pre{unicode-bidi:plaintext;text-align:start}
 h1,h2,h3,h4,h5,h6{break-after:avoid}
 pre{margin:0;white-space:pre-wrap;font:10.5pt/1.45 Consolas,"Courier New","DejaVu Sans Mono","Noto Sans Arabic",monospace}

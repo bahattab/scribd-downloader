@@ -303,6 +303,18 @@ class RealConversionTests(unittest.TestCase):
                         for line in expected:self.assertIn(flat(line),words)
 
     @unittest.skipUnless(browsers(),'No Edge or Chrome')
+    def test_arabic_lines_that_mix_fonts(self):
+        """Other programs' PDFs often take Latin and Arabic from two fonts."""
+        import pypdfium2,pypdfium2.raw as raw
+        found=browsers()
+        for font in ('Calibri,Carlito','Consolas','"Times New Roman"'):
+            with self.subTest(font=font),only('browser'),patch.object(converters,'_browsers',return_value=found),patch.object(converters,'_PAGE',converters._PAGE.replace('Arial,',font+',Arial,')):
+                pdf=convert(build_docx(['\n'.join(LINES[:4])],GO),'docx','pdf',GO);words=flat(extract_text(pdf,'pdf',GO))
+                page=pypdfium2.PdfDocument(pdf)[0].get_textpage()
+                letters=[(hex(raw.FPDFText_GetUnicode(page,i)),[round(v,1) for v in page.get_charbox(i,loose=True)]) for i in range(page.count_chars())]
+                for line in LINES[:4]:self.assertIn(flat(line),words,ascii(letters))
+
+    @unittest.skipUnless(browsers(),'No Edge or Chrome')
     def test_browser(self):
         self.check_matrix('browser')
 
