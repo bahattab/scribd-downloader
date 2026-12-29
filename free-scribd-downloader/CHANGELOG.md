@@ -6,7 +6,7 @@
 - Fix Search sites for Scribd and SlideShare by reading the search services that the sites' own pages use. Results show page count and publisher. The browser is now only a fallback.
 - Bundle the LibreOffice runtime in the Windows package for DOCX, PPTX and TXT to PDF conversion.
 - Remove the 0.6.16 candidate's viewer print, which failed on ordinary documents, and its QA-only screens.
-- Release gate: the installed app must search both sites and download one complete document from each. It replaces a gate that was hard-coded to fail.
+- Release gate: the installed app must search both sites and download one complete document from each. If a site blocks GitHub's servers, the owner's recorded result for that version is required instead. It replaces a gate that was hard-coded to fail.
 
 # 0.6.15
 

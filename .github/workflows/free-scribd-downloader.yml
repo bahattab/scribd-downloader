@@ -180,8 +180,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/browser_smoke.py --exe "$exe" --screenshots qa/browser
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Release gate, last so that every other installed check still runs: complete real downloads from both sites with the installed EXE.
-          python tests/page_engine_live.py --exe "$exe" --report qa/page-engine-installed.json
+          # Last, so that every other installed check still runs. If a site blocks this
+          # runner, the publish job needs the owner's recorded result for this version.
+          python tests/page_engine_live.py --exe "$exe" --report qa/page-engine-installed.json --allow-blocked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $uninstaller = Get-ChildItem $dir/unins*.exe | Select-Object -First 1
           $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru -Wait
@@ -201,8 +202,8 @@ jobs:
           path: free-scribd-downloader/release/*
           if-no-files-found: error
   publish:
+    # On other branches this checks the evidence and stops before publishing.
     needs: windows
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -226,7 +227,7 @@ jobs:
           version=$(python -c 'import json;print(json.load(open("free-scribd-downloader/package.json"))["version"])')
           tag="v$version"
           (cd release; sha256sum -c -- *.sha256)
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if [ "$GITHUB_REF" = refs/heads/main ] && gh release view "$tag" >/dev/null 2>&1; then
             echo "Version already published; increment package version before another release."
             exit 1
           fi
@@ -236,8 +237,17 @@ jobs:
           probe=json.loads(Path("qa/live-smoke.json").read_text())
           assert probe["ok"] is True and probe['single']['ok'] is True and probe['bulk']['ok'] is True
           pages=json.loads(Path("qa/page-engine-installed.json").read_text())
-          assert pages["ok"] is True and pages["installedExe"] is True and set(pages["sites"])=={"scribd","slideshare"}
-          assert all(x["ok"] and x["pdfPages"]==x["expectedPages"] for x in pages["sites"].values()), "Release held: no complete download from both sites"
+          assert pages["installedExe"] is True and set(pages["sites"])=={"scribd","slideshare"}
+          if pages["ok"] is True:
+              assert all(x["ok"] and x["pdfPages"]==x["expectedPages"] for x in pages["sites"].values())
+              site_result="The installed EXE searched both sites and saved complete documents ("+", ".join(f"{k}: {v['pdfPages']} pages" for k,v in pages["sites"].items())+")."
+          else:
+              version=json.loads(Path("free-scribd-downloader/package.json").read_text())["version"]
+              record=Path(f"free-scribd-downloader/qa-evidence/owner-acceptance-{version}.json")
+              assert pages["blocked"] is True and record.is_file(), "Release held: no complete download from both sites and no owner acceptance"
+              accepted=json.loads(record.read_text())
+              assert accepted["accepted"] is True and accepted["version"]==version and set(accepted["sites"])==set(pages["sites"])
+              site_result="Scribd and SlideShare blocked the automated test on GitHub's servers. Search and download from both sites were confirmed by the repository owner on an ordinary Windows computer instead, with a trial installer built from the same app code."
           offline=json.loads(Path("qa/installed-offline-test.json").read_text())
           assert offline["ok"] is True and offline["outboundBlocked"] is True and offline["temporaryRulesRemoved"] is True
           assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
@@ -304,7 +314,7 @@ jobs:
           notes+="\n0.6.14: editable category drop-down in Add, Edit, and bulk selection. Choose an existing category or type a new name; mouse and keyboard selection, English/Arabic names, local persistent history up to 200 successfully used names plus active categories. Installed GUI smoke verifies creation, filtering, bulk reassignment, removal and restart. See category-combobox-smoke.json and screenshots.\n"
           notes+="\n0.6.14 also: authorized direct publisher PNG/JPEG page links (1–500), ordered image-only PDF; optional expected page count; no PDF saved if any requested page fails. Actual HTTPS tests use original project-owned fixtures, not protected platform viewer pages. Browser companion 1.1.0 copies supported public references and explicitly offered file links. See remote-images-live.json and remote-images-ui.json.\n"
           notes+="\n0.6.15: Auto-discover explicitly downloadable numbered public PNG/JPEG pages from a regular Scribd/SlideShare document or a declared public publisher HTML image index. Requires all numbered links and a consistent declared total; never uses restricted viewer assets, hidden scripts, or challenge bypass. Offline English/Arabic Tesseract OCR yields searchable PDF and text-sidecar-based DOCX/TXT. Live tests use original project-owned public images with reverse-order anchors, actual network transfers and recognition, plus installed EXE GUI acceptance. Actual platform availability is separately reported; arbitrary Scribd/SlideShare originals are not guaranteed. See auto-image-ocr-live.json and auto-image-ocr-ui.json.\n"
-          notes+="\n0.7.0: the 0.5 Scribd page engine is back, SlideShare slides can be exported, and site search works again. The installed EXE searched both sites and saved complete documents ("+", ".join(f"{k}: {v['pdfPages']} pages" for k,v in pages["sites"].items())+"). Exported PDFs are copies of the displayed pages, not the publisher's original files. Older notes above that describe Scribd downloads as direct links only no longer apply.\n"
+          notes+="\n0.7.0: the 0.5 Scribd page engine is back, SlideShare slides can be exported, and site search works again. "+site_result+" Exported PDFs are copies of the displayed pages, not the publisher's original files. Older notes above that describe Scribd downloads as direct links only no longer apply.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/
@@ -358,4 +368,5 @@ jobs:
           cp free-scribd-downloader/tests/evidence/everand-browser-handoff-observation.json release/
           cp qa/installed-self-test.json release/
           cp qa/browser/browser-smoke.json release/
+          if [ "$GITHUB_REF" != refs/heads/main ]; then echo "Evidence complete; not publishing from this branch."; exit 0; fi
           gh release create "$tag" release/* --target "${{ github.sha }}" --title "Free Scribd Downloader $version" --notes-file release-notes.md

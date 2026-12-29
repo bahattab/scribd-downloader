@@ -4,6 +4,8 @@ Uses the real application window (source or --exe): search by words, select a
 result, add it to the queue, wait, then check every saved file. The page count
 that the site's search reported must equal the pages in the PDF. Downloaded
 documents are deleted afterwards; the report holds counts and hashes only.
+A site is "blocked" only when it answers both search and download with an
+access check. --allow-blocked exits 0 then; any other failure still exits 1.
 """
 import argparse, hashlib, json, os, sys, tempfile, time
 from pathlib import Path
@@ -36,10 +38,17 @@ def check_files(job,expected):
     return result
 
 
+def is_blocked(entry):
+    return (not entry.get('ok') and entry.get('status')=='Unavailable'
+            and 'challenge or access restriction' in ' '.join(entry.get('warnings',[]))
+            and 'requires access verification' in entry.get('message',''))
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--exe',type=Path);parser.add_argument('--report',type=Path,required=True)
+    parser.add_argument('--allow-blocked',action='store_true')
     args=parser.parse_args();args.report.parent.mkdir(parents=True,exist_ok=True)
-    report={'ok':False,'installedExe':bool(args.exe),'os':sys.platform,'query':QUERY,'sites':{}}
+    report={'ok':False,'blocked':False,'installedExe':bool(args.exe),'os':sys.platform,'query':QUERY,'sites':{}}
     shots=args.report.parent/'page-engine-screenshots';shots.mkdir(exist_ok=True)
     try:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -84,12 +93,15 @@ def main():
                         entry['downloadOk']=entry['ok'];entry['ok']=entry['ok'] and 'error' not in entry
                     report['browserErrors']=errors
                     report['ok']=not errors and all(s['ok'] for s in report['sites'].values())
+                    for site in report['sites'].values():site['blocked']=is_blocked(site)
+                    report['blocked']=(not errors and not report['ok'] and set(report['sites'])==set(WANTED)
+                                       and all(site['ok'] or site['blocked'] for site in report['sites'].values()))
                     browser.close()
             finally:engine.close()
     except Exception as exc:
         report['error']=f'{type(exc).__name__}: {exc}'[:500]
     args.report.write_text(json.dumps(report,indent=2),encoding='utf-8');print(json.dumps(report,indent=2))
-    return 0 if report['ok'] else 1
+    return 0 if report['ok'] or (args.allow_blocked and report['blocked']) else 1
 
 
 if __name__=='__main__':raise SystemExit(main())
