@@ -1,13 +1,14 @@
 """Page engine tests. Project-owned local pages; no site is contacted."""
-import io, json, os, sys, tempfile, unittest
+import http.server, io, json, os, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from PIL import Image
 from pypdf import PdfReader
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import legacy_viewer, viewer_engine
 from catalogue_browser import _browser_paths
-from documents import NoPublicDownloadLink, Unavailable
+from documents import Interrupted, NoPublicDownloadLink, Unavailable
 from manager import TransferManager, fixture_pdf
 from media_live import wait_jobs
 from viewer_engine import export_scribd, export_slideshare, page_source, print_viewer_pages, slide_urls
@@ -70,6 +71,51 @@ class ScribdEngineTest(unittest.TestCase):
             self.assertEqual(page.extract_text().strip(),f'Original page {number} text')
             self.assertEqual([round(float(v)) for v in page.mediabox[2:]],[450,600])
         self.assertTrue(source.startswith('https://www.scribd.com/document/42/'))
+    def stall(self,prints):
+        """Make the browser stop answering at the given print commands."""
+        real=legacy_viewer._ViewerPageCDP.command;count=0
+        def command(page,method,params=None,seconds=2):
+            nonlocal count
+            if method=='Page.printToPDF':
+                count+=1
+                if prints(count):raise TimeoutError('timed out in 60.0s')
+            return real(page,method,params,seconds)
+        return patch.object(legacy_viewer._ViewerPageCDP,'command',command)
+    def test_new_browser_continues_after_a_stall(self):
+        with self.stall(lambda n:n in (5,9)):data,count,_=self.export(viewer())
+        texts=[p.extract_text().strip() for p in PdfReader(io.BytesIO(data)).pages]
+        self.assertEqual(texts,[f'Original page {n} text' for n in range(1,13)])
+    def test_browser_that_never_recovers_saves_nothing(self):
+        with self.stall(lambda n:n>=3),self.assertRaisesRegex(Unavailable,'stopped responding after page 2 of 12'):self.export(viewer())
+    def test_unanswered_outside_request_does_not_stop_the_export(self):
+        done=threading.Event();self.addCleanup(done.set);body=unquote(viewer(pages=2,extra='<img src="/statistics.png">').split(',',1)[1]).encode()
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path!='/':done.wait(60);return
+                self.send_response(200);self.send_header('Content-Type','text/html');self.send_header('Content-Length',str(len(body)))
+                self.end_headers();self.wfile.write(body)
+            def log_message(self,*_):pass
+        server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);server.daemon_threads=True
+        self.addCleanup(server.shutdown);threading.Thread(target=server.serve_forever,daemon=True).start()
+        with patch('viewer_engine.LIMITS',((10,10,10),)):
+            self.assertEqual(self.export(f'http://127.0.0.1:{server.server_port}/')[1],2)
+    def test_viewer_that_never_opens_says_what_was_seen(self):
+        with patch('viewer_engine.LIMITS',((1,5,5),)*3),self.assertRaisesRegex(Unavailable,r'did not load in 1 s \(complete, 0 pages'):self.export(viewer(pages=0))
+    def test_wrong_page_is_not_retried(self):
+        def validate(value):raise ValueError('changed')
+        with patch('viewer_engine._print_session',wraps=viewer_engine._print_session) as run,self.assertRaises(Unavailable):
+            print_viewer_pages(viewer(),validate,CHECK,QUIET,browsers=self.browsers)
+        self.assertEqual(run.call_count,1)
+    def test_cancel_during_a_long_command(self):
+        class Silent:
+            def send(self,_):pass
+            def recv(self,timeout):time.sleep(min(timeout,.05));raise TimeoutError
+        calls=[]
+        def check():
+            calls.append(1)
+            if len(calls)>3:raise Interrupted('Cancelled')
+        page=legacy_viewer._ViewerPageCDP(Silent(),time.monotonic()+60,None);page.check=check
+        with self.assertRaises(Interrupted):page.command('Page.printToPDF',seconds=60)
     def test_missing_page_saves_nothing(self):
         with self.assertRaisesRegex(Unavailable,'Page 11 of 12'):self.export(viewer(broken=11))
     def test_refused_document_and_challenge_stop(self):

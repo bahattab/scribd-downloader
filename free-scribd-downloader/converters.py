@@ -774,14 +774,20 @@ def printable_html(data,kind,check):
 
 
 def _pdf_browser(data,kind,check):
-    from legacy_viewer import _ordinary_viewer_page,_read_pdf_stream_to_file
+    from legacy_viewer import BrowserStalled
     browsers=_browsers()
     if kind=='pptx' or not browsers:raise Unavailable('No browser can convert this file.')
     page_html=printable_html(data,kind,check)
+    try:return _print_html(page_html,browsers[0],check)
+    except BrowserStalled:return _print_html(page_html,browsers[1%len(browsers)],check)
+
+
+def _print_html(page_html,browser,check):
+    from legacy_viewer import _ordinary_viewer_page,_read_pdf_stream_to_file
     def only_blank(url):
         if url!='about:blank':raise ValueError('Unexpected page.')
         return url
-    with _ordinary_viewer_page('about:blank',check,only_blank,browsers=browsers,seconds=TIMEOUT) as (page,root):
+    with _ordinary_viewer_page('about:blank',check,only_blank,browsers=[browser],seconds=TIMEOUT) as (page,root):
         page.command('Emulation.setScriptExecutionDisabled',{'value':True})
         page.command('Network.setBlockedURLs',{'urls':['http://*','https://*','ws://*','wss://*','ftp://*']})
         source=root/'input.html';source.write_text(page_html,encoding='utf-8')

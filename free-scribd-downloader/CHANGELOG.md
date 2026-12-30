@@ -5,6 +5,7 @@
 - Fix extracted text: words split over several Word or PowerPoint runs stay whole, table rows stay on one line, slides follow the presentation order, and Arabic and Hebrew lines of a PDF are read in the right order.
 - Write Arabic paragraphs from right to left in DOCX and PPTX files.
 - Refuse Office files with DDE fields, in addition to macros and external resources.
+- Scribd export no longer fails when the browser stops answering: a new browser continues with the first missing page, with more time for each step. The viewer's statistics, payment and advertising scripts are not loaded, and the export no longer waits for them.
 - Upgrading from 0.7.0 deletes the old bundled conversion runtime. A folder that the app did not create is left alone.
 
 # 0.7.0

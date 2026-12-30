@@ -343,6 +343,19 @@ class RealConversionTests(unittest.TestCase):
                 for line in LINES[:4]:self.assertIn(flat(line),words,ascii(letters))
 
     @unittest.skipUnless(browsers(),'No Edge or Chrome')
+    def test_browser_that_stops_once_is_replaced(self):
+        import legacy_viewer
+        found=browsers();real=legacy_viewer._ViewerPageCDP.command;prints=[]
+        def command(page,method,params=None,seconds=2):
+            if method=='Page.printToPDF':
+                prints.append(1)
+                if len(prints)==1:raise TimeoutError('no answer in 60 s')
+            return real(page,method,params,seconds)
+        with only('browser'),patch.object(converters,'_browsers',return_value=found),patch.object(legacy_viewer._ViewerPageCDP,'command',command):
+            self.assertIn(ENGLISH,extract_text(convert(ENGLISH.encode(),'txt','pdf',GO),'pdf',GO))
+        self.assertEqual(len(prints),2)
+
+    @unittest.skipUnless(browsers(),'No Edge or Chrome')
     def test_browser(self):
         self.check_matrix('browser')
 
