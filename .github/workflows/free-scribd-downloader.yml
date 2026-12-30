@@ -141,6 +141,11 @@ jobs:
           } else {
             Write-Host "No exact public document HTTP status observed; no REA HTTP record asserted."
           }
+      - name: Keep the LibreOffice test package between runs
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/libreoffice-test
+          key: libreoffice-test-ee44cbdb322e78eb
       - name: Verify installer, installation, installed GUI and uninstall
         run: |
           $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
@@ -181,10 +186,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The same installed app must prefer LibreOffice once it is on the computer.
           # Test-only download; nothing of it goes into the package.
-          $msi = Join-Path $env:RUNNER_TEMP "LibreOffice-test.msi"
-          curl.exe --fail --location --silent --show-error --retry 3 --output $msi "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/win/x86_64/LibreOffice_26.8.4.1_Win_x86-64.msi"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne "ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db") { throw "LibreOffice hash mismatch" }
+          # Any source is fine as long as the pinned hash matches.
+          $pinned = "ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db"
+          $msi = Join-Path $env:RUNNER_TEMP "libreoffice-test/LibreOffice-test.msi"
+          New-Item -ItemType Directory -Force (Split-Path $msi) | Out-Null
+          $verified = { (Test-Path $msi) -and (Get-FileHash $msi -Algorithm SHA256).Hash -eq $pinned }
+          foreach ($round in 1..3) {
+            foreach ($url in "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/win/x86_64/LibreOffice_26.8.4.1_Win_x86-64.msi",
+                             "https://download.documentfoundation.org/libreoffice/stable/26.8.4/win/x86_64/LibreOffice_26.8.4_Win_x86-64.msi") {
+              if (& $verified) { break }
+              Remove-Item $msi -ErrorAction SilentlyContinue
+              curl.exe --fail --location --silent --show-error --max-time 600 --output $msi $url
+              Write-Host "LibreOffice test package, round ${round}: $url exit $LASTEXITCODE, hash matches: $(& $verified)"
+            }
+            if (& $verified) { break }
+            if ($round -lt 3) { Start-Sleep -Seconds (60 * $round) }
+          }
+          if (-not (& $verified)) { throw "No source returned the pinned LibreOffice package" }
           $office = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -PassThru -Wait
           if ($office.ExitCode -notin 0,3010) { throw "LibreOffice test installation failed: $($office.ExitCode)" }
           python tests/offline_windows_smoke.py --exe "$exe" --report qa/installed-offline-libreoffice.json --block-network --expect libreoffice
