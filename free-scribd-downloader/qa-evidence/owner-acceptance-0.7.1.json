@@ -1,0 +1,15 @@
+{
+  "version": "0.7.1",
+  "accepted": true,
+  "sites": [
+    "scribd",
+    "slideshare"
+  ],
+  "microsoftOffice": true,
+  "date": "2026-12-31",
+  "reportedBy": "repository owner",
+  "scope": "both sites and conversion with Microsoft Office, with the trial installer on an ordinary Windows computer",
+  "trialCommit": "28fced26ef6feff73d258ae46690ec5003ec2b29",
+  "trialArtifact": "https://github.com/bahattab/scribd-downloader/actions/runs/52702520130/artifacts/18219309908",
+  "note": "Reported result. No files or logs from that computer were collected. The trial link is the last one sent; an earlier trial (commit 170f060) has the same download and conversion code, and the report does not say which one was used."
+}
