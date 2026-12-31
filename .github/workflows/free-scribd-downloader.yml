@@ -12,7 +12,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: free-scribd-downloader
@@ -37,11 +37,6 @@ jobs:
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_ocr.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from ocr_pipeline import ocr_available; assert ocr_available('eng+ara')"
-      - name: Prepare pinned offline Windows Office runtime (required)
-        run: |
-          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/prepare_office.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -c "from documents import office_binary; assert office_binary() and 'office-runtime' in office_binary()"
       - name: Source tests
         run: |
           python -m unittest discover -s tests -v
@@ -146,6 +141,11 @@ jobs:
           } else {
             Write-Host "No exact public document HTTP status observed; no REA HTTP record asserted."
           }
+      - name: Keep the LibreOffice test package between runs
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/libreoffice-test
+          key: libreoffice-test-ee44cbdb322e78eb
       - name: Verify installer, installation, installed GUI and uninstall
         run: |
           $setup = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
@@ -160,7 +160,7 @@ jobs:
           if (-not (Get-Content $report -Raw | ConvertFrom-Json).ok) { throw "Installed self-test report failed" }
           $desktop = (Get-Content $report -Raw | ConvertFrom-Json).desktop_engine
           if ($desktop.windowless -ne $true -or $desktop.pe_subsystem -ne 2 -or $desktop.console_attached -ne $false) { throw "Installed engine is not verified windowless" }
-          python tests/offline_windows_smoke.py --exe "$exe" --report qa/installed-offline-test.json --block-network
+          python tests/offline_windows_smoke.py --exe "$exe" --report qa/installed-offline-test.json --block-network --expect browser
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/content_search_ui.py --exe "$exe" --report qa/content-search-ui.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -184,10 +184,56 @@ jobs:
           # runner, the publish job needs the owner's recorded result for this version.
           python tests/page_engine_live.py --exe "$exe" --report qa/page-engine-installed.json --allow-blocked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The same installed app must prefer LibreOffice once it is on the computer.
+          # Test-only download; nothing of it goes into the package.
+          # Any source is fine as long as the pinned hash matches.
+          $pinned = "ee44cbdb322e78eb730ccc4f6a3363443f71918b8ac7970dd3297a44da4588db"
+          $msi = Join-Path $env:RUNNER_TEMP "libreoffice-test/LibreOffice-test.msi"
+          New-Item -ItemType Directory -Force (Split-Path $msi) | Out-Null
+          $verified = { (Test-Path $msi) -and (Get-FileHash $msi -Algorithm SHA256).Hash -eq $pinned }
+          foreach ($round in 1..3) {
+            foreach ($url in "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.4.1/win/x86_64/LibreOffice_26.8.4.1_Win_x86-64.msi",
+                             "https://download.documentfoundation.org/libreoffice/stable/26.8.4/win/x86_64/LibreOffice_26.8.4_Win_x86-64.msi") {
+              if (& $verified) { break }
+              Remove-Item $msi -ErrorAction SilentlyContinue
+              curl.exe --fail --location --silent --show-error --max-time 600 --output $msi $url
+              Write-Host "LibreOffice test package, round ${round}: $url exit $LASTEXITCODE, hash matches: $(& $verified)"
+            }
+            if (& $verified) { break }
+            if ($round -lt 3) { Start-Sleep -Seconds (60 * $round) }
+          }
+          if (-not (& $verified)) { throw "No source returned the pinned LibreOffice package" }
+          $office = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -PassThru -Wait
+          if ($office.ExitCode -notin 0,3010) { throw "LibreOffice test installation failed: $($office.ExitCode)" }
+          python tests/offline_windows_smoke.py --exe "$exe" --report qa/installed-offline-libreoffice.json --block-network --expect libreoffice
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $uninstaller = Get-ChildItem $dir/unins*.exe | Select-Object -First 1
           $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru -Wait
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe)) { throw "Uninstall failed" }
           '{"ok":true,"installed":true,"browser_test":true,"uninstalled":true}' | Set-Content -Encoding ascii qa/windows-install.json
+      - name: Upgrade the published 0.7.0 installation (required)
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP "fsd-0.7.0-setup.exe"
+          curl.exe --fail --location --silent --show-error --retry 3 --output $old "https://github.com/bahattab/scribd-downloader/releases/download/v0.7.0/Free-Scribd-Downloader-0.7.0-Windows-Setup.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne "4eb1cf588143797bb77ea8c7526e8853194bcfbb5a53ee1e6862722ed37077a1") { throw "0.7.0 hash mismatch" }
+          $new = (Get-ChildItem release/*-Windows-Setup.exe | Select-Object -First 1).FullName
+          $dir = Join-Path $env:RUNNER_TEMP ("FSD-Upgrade-" + [Guid]::NewGuid().ToString("N"))
+          foreach ($setup in $old,$new) {
+            $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -PassThru -Wait
+            if ($install.ExitCode -ne 0) { throw "Installer failed: $($install.ExitCode)" }
+            if ($setup -eq $old -and -not (Test-Path "$dir/office/program/soffice.exe")) { throw "0.7.0 runtime missing before the upgrade" }
+          }
+          if (Test-Path "$dir/office") { throw "The old conversion runtime was not removed" }
+          $report = Join-Path (Get-Location) "qa/upgrade-self-test.json"
+          $test = Start-Process -FilePath "$dir/FreeScribdDownloader.exe" -ArgumentList "--self-test `"$report`"" -PassThru -Wait
+          if ($test.ExitCode -ne 0) { throw "Upgraded app failed its self-test" }
+          # A folder that is not the old runtime must survive another installation.
+          New-Item -ItemType Directory "$dir/office" | Out-Null
+          "keep" | Set-Content "$dir/office/mine.txt"
+          $again = Start-Process -FilePath $new -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -PassThru -Wait
+          if ($again.ExitCode -ne 0 -or -not (Test-Path "$dir/office/mine.txt")) { throw "Unrelated office folder was changed" }
+          '{"ok":true}' | Set-Content -Encoding ascii qa/upgrade.json
       - name: Upload QA evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -251,7 +297,10 @@ jobs:
               done="; ".join(f"{k}: {'complete download, search blocked' if v['downloadOk'] else 'download blocked'}" for k,v in pages["sites"].items() if not v["ok"])
               site_result="The sites blocked parts of the automated test on GitHub's servers ("+done+"). Search and download from both sites were confirmed by the repository owner on an ordinary Windows computer instead, with a trial installer built from the same app code."
           offline=json.loads(Path("qa/installed-offline-test.json").read_text())
-          assert offline["ok"] is True and offline["outboundBlocked"] is True and offline["temporaryRulesRemoved"] is True
+          with_office=json.loads(Path("qa/installed-offline-libreoffice.json").read_text())
+          for x,expected in ((offline,"browser"),(with_office,"libreoffice")):
+              assert x["ok"] is True and x["outboundBlocked"] is True and x["temporaryRulesRemoved"] is True and x["expectedConverters"]==expected
+          assert json.loads(Path("qa/upgrade.json").read_text())["ok"] is True
           assert json.loads(Path("qa/windows-install.json").read_text())["ok"] is True
           desktop=json.loads(Path("qa/installed-self-test.json").read_text())["desktop_engine"]
           assert desktop["windowless"] is True and desktop["pe_subsystem"]==2 and desktop["console_attached"] is False
@@ -317,6 +366,7 @@ jobs:
           notes+="\n0.6.14 also: authorized direct publisher PNG/JPEG page links (1–500), ordered image-only PDF; optional expected page count; no PDF saved if any requested page fails. Actual HTTPS tests use original project-owned fixtures, not protected platform viewer pages. Browser companion 1.1.0 copies supported public references and explicitly offered file links. See remote-images-live.json and remote-images-ui.json.\n"
           notes+="\n0.6.15: Auto-discover explicitly downloadable numbered public PNG/JPEG pages from a regular Scribd/SlideShare document or a declared public publisher HTML image index. Requires all numbered links and a consistent declared total; never uses restricted viewer assets, hidden scripts, or challenge bypass. Offline English/Arabic Tesseract OCR yields searchable PDF and text-sidecar-based DOCX/TXT. Live tests use original project-owned public images with reverse-order anchors, actual network transfers and recognition, plus installed EXE GUI acceptance. Actual platform availability is separately reported; arbitrary Scribd/SlideShare originals are not guaranteed. See auto-image-ocr-live.json and auto-image-ocr-ui.json.\n"
           notes+="\n0.7.0: the 0.5 Scribd page engine is back, SlideShare slides can be exported, and site search works again. "+site_result+" Exported PDFs are copies of the displayed pages, not the publisher's original files. Older notes above that describe Scribd downloads as direct links only no longer apply.\n"
+          notes+="\n0.7.1: LibreOffice is no longer inside the installer, which is much smaller. Conversion to PDF uses the first of these that works on your computer: Microsoft Office, LibreOffice, then Edge or Chrome for DOCX and TXT with simplified formatting. PPTX to PDF needs Microsoft PowerPoint or LibreOffice; without them the app says so. PDF, DOCX, PPTX and TXT can each be converted to the others; DOCX and PPTX made from other kinds are simplified. Arabic text from PDFs is read in the right order. The automated tests cover the LibreOffice and browser paths; Microsoft Office is not available on the test servers; the repository owner confirmed that conversion on their own computer.\n"
           Path("release-notes.md").write_text(notes)
           PY
           cp qa/live-smoke.json release/

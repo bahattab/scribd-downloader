@@ -12,7 +12,8 @@ import sys
 import time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from documents import fetch, identify, extract_text, convert
+from documents import fetch, identify
+from converters import extract_text, convert
 from pypdf import PdfReader
 from docx import Document
 

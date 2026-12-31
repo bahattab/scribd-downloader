@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import tempfile
 import threading
+import select
+import socket
 import time
 import unittest
 from unittest.mock import patch
@@ -248,6 +250,19 @@ class TransferEditingTests(unittest.TestCase):
             self.assertEqual(body["job"]["title"],"Valid")
         finally:
             conn.close();server.shutdown();server.server_close();worker.join(5)
+
+    def test_refusal_waits_until_the_body_is_read(self):
+        server=make_server(self.manager);worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+        try:
+            with socket.create_connection(("127.0.0.1",server.server_port),timeout=5) as client:
+                client.sendall(b"POST /api/edit-job HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 4000\r\n\r\n")
+                # Answering first and closing with unread data cancels the reply on Windows.
+                self.assertEqual(select.select([client],[],[],.4)[0],[])
+                client.sendall(b"x"*4000)
+                reply=b""
+                while part:=client.recv(4096):reply+=part
+            self.assertIn(b" 403 ",reply.split(b"\r\n")[0]);self.assertTrue(reply.endswith(b"}"))
+        finally:server.shutdown();server.server_close();worker.join(5)
 
 
 class ClipboardTests(unittest.TestCase):

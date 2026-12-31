@@ -13,7 +13,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import runpy
 import shutil
 import subprocess
 import sys
@@ -69,6 +68,9 @@ def build_app(work: Path) -> Path:
             "--add-data", f"{ROOT / 'tests/fixtures/ocr-page-002.png'}{os.pathsep}offline-fixtures",
             "--collect-all", "pypdf",
             "--collect-all", "docx",
+            "--collect-all", "pptx",
+            "--collect-all", "pypdfium2_raw",
+            "--collect-data", "mammoth",
             "--copy-metadata", "pypdf",
             "--copy-metadata", "python-docx",
             "--copy-metadata", "Pillow",
@@ -76,6 +78,10 @@ def build_app(work: Path) -> Path:
             "--hidden-import", "tkinter.filedialog",
             "--hidden-import", "websockets.sync.client",
             "--copy-metadata", "websockets",
+            "--copy-metadata", "python-pptx",
+            "--copy-metadata", "mammoth",
+            "--copy-metadata", "pypdfium2",
+            *(["--hidden-import", "pythoncom", "--hidden-import", "win32com.client.dynamic"] if WINDOWS else []),
             str(ROOT / "app.py"),
         ],
         1200,
@@ -124,21 +130,6 @@ def include_ocr_runtime(appdir: Path) -> None:
         raise RuntimeError("The packaged OCR runtime does not provide both required languages.")
 
 
-def include_office_runtime(appdir: Path) -> None:
-    if not WINDOWS:
-        return
-    source=ROOT/'build'/'office-runtime'
-    if not (source/'OFFICE-FILES.json').is_file():
-        raise RuntimeError('Run build/prepare_office.ps1 before packaging Windows.')
-    verify=runpy.run_path(str(ROOT/'build'/'office_manifest.py'))['verify_manifest']
-    verify(source)
-    destination=appdir/'office'
-    shutil.copytree(source,destination,dirs_exist_ok=True)
-    # Verify copied bytes too. Build must fail rather than ship an incomplete
-    # offline runtime or silently fall back to a machine Office installation.
-    verify(destination)
-
-
 def verify_app(executable: Path, report: Path) -> None:
     # The application creates an isolated queue for this test; the report
     # must indicate success and the frozen process must exit successfully.
@@ -161,7 +152,8 @@ def include_documentation(appdir: Path) -> None:
     # Collect the distributable licenses found in the installed dependency
     # metadata. Preserve each relative path to avoid filename collisions.
     licenses = appdir / "third-party-licenses"
-    dependencies = ("pypdf", "python-docx", "lxml", "typing_extensions", "pyinstaller", "Pillow", "tinytag", "websockets")
+    dependencies = ("pypdf", "python-docx", "lxml", "typing_extensions", "pyinstaller", "Pillow", "tinytag", "websockets",
+                    "python-pptx", "XlsxWriter", "mammoth", "cobble", "pypdfium2") + (("pywin32",) if WINDOWS else ())
     versions = {"python": platform.python_version()}
     # CPython distributions place their license at the installation root
     # (Windows) or in the standard library (many Unix distributions).
@@ -214,12 +206,11 @@ def build() -> None:
         executable = build_app(work)
         report = stage / f"{PRODUCT}-{target}-self-test.json"
         include_ocr_runtime(executable.parent)
-        include_office_runtime(executable.parent)
         verify_app(executable, report)
         offline_report = None
         if WINDOWS:
             offline_report=stage/f"{PRODUCT}-{target}-offline-self-test.json"
-            command([sys.executable,str(ROOT/'tests'/'offline_windows_smoke.py'),'--exe',str(executable),'--report',str(offline_report)],240)
+            command([sys.executable,str(ROOT/'tests'/'offline_windows_smoke.py'),'--exe',str(executable),'--report',str(offline_report)],420)
         include_documentation(executable.parent)
 
         archive = Path(

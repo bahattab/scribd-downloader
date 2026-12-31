@@ -319,6 +319,7 @@ class _PageCDP:
         self.read_counts = {'successful': 0, 'timeouts': 0, 'errors': 0}
         self.last_read_error = ''
         self.last_probe = {}
+        self.check = None  # raises when the user cancels a long command
 
     def command(self, method, params=None, seconds=2):
         self.serial += 1
@@ -328,7 +329,16 @@ class _PageCDP:
             raise TimeoutError
         self.ws.send(json.dumps({'id': identifier, 'method': method, 'params': params or {}}))
         while time.monotonic() < deadline:
-            reply = json.loads(self.ws.recv(timeout=max(.01, deadline - time.monotonic())))
+            wait = max(.01, deadline - time.monotonic())
+            if self.check and seconds > 2:
+                self.check()
+                wait = min(wait, 1)
+            try:
+                reply = json.loads(self.ws.recv(timeout=wait))
+            except TimeoutError:
+                if time.monotonic() < deadline:
+                    continue
+                raise TimeoutError(f'no answer in {seconds:g} s') from None
             if not isinstance(reply, dict):
                 continue
             if reply.get('id') != identifier:

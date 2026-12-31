@@ -12,6 +12,7 @@ import argparse, hashlib, json, os, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from docx import Document
+from pptx import Presentation
 from playwright.sync_api import expect, sync_playwright
 from pypdf import PdfReader
 from queue_edit_smoke import Engine
@@ -35,7 +36,9 @@ def check_files(job,expected):
     result={'pdfPages':len(pdf.pages),'expectedPages':expected,'pagesWithContent':sum(bool(n) for n in contents),
             'txtCharacters':len(text),'docxCharacters':len(words),'pdfBytes':paths['pdf'].stat().st_size,
             'pdfSha256':hashlib.sha256(paths['pdf'].read_bytes()).hexdigest()}
-    result['ok']=(len(pdf.pages)==expected==result['pagesWithContent'] and 'research' in text.lower() and 'research' in words.lower())
+    slides=[any(s.shape_type==13 or s.has_text_frame and s.text_frame.text.strip() for s in slide.shapes) for slide in Presentation(paths['pptx']).slides]
+    result['pptxSlides']=len(slides)
+    result['ok']=(len(pdf.pages)==expected==result['pagesWithContent'] and len(slides)>=expected and all(slides) and 'research' in text.lower() and 'research' in words.lower())
     return result
 
 

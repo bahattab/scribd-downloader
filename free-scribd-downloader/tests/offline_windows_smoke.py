@@ -14,12 +14,15 @@ import sys
 import tempfile
 import uuid
 
-def run(exe: Path, report: Path, block_network: bool):
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from converters import _browsers, libreoffice
+
+def run(exe: Path, report: Path, block_network: bool, expect: str | None):
     if sys.platform!='win32':raise RuntimeError('This acceptance test requires Windows.')
     exe=exe.resolve(strict=True)
     root=exe.parent
-    office=root/'office'/'program'
-    binaries=[exe,office/'soffice.com',office/'soffice.exe',office/'soffice.bin',root/'ocr'/'tesseract.exe']
+    binaries=[exe,root/'ocr'/'tesseract.exe',*map(Path,_browsers())]
+    if libreoffice():binaries+=[Path(libreoffice()).parent/name for name in ('soffice.com','soffice.exe','soffice.bin')]
     if not all(path.is_file() for path in binaries):raise RuntimeError('Application-local executable prerequisites missing.')
     system=Path(os.environ['SystemRoot'])
     netsh=system/'System32'/'netsh.exe'
@@ -73,14 +76,19 @@ def run(exe: Path, report: Path, block_network: bool):
             local_report=Path(directory)/'app-report.json'
             process=subprocess.run([str(exe),'--offline-self-test',str(local_report)],cwd=directory,
                                    env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                                   timeout=200)
+                                   timeout=400)
             result['exitCode']=process.returncode
             if local_report.is_file():result['app']=json.loads(local_report.read_text(encoding='utf-8'))
             app=result.get('app',{})
             checks=app.get('checks',{})
-            expected={'bundledOffice','bundledOcr','docxPdf','pptxPdf','txtPdf','ocrLanguages',
+            expected={'bundledOcr','comBinding','docxPdf','docxNote','pptxPdf','txtPdf','matrix','ocrLanguages',
                       'ocrEnglish','ocrArabicMixed','ocrImagePreserved','ocrDocxTxt'}
-            result['ok']=(process.returncode==0 and app.get('ok') is True and app.get('frozenWindows') is True
+            result['noBundledOffice']=not (root/'office').exists()
+            used=app.get('converters',{})
+            wanted={'browser':{'docx':['browser'],'txt':['browser'],'pptx':[]},
+                    'libreoffice':{'docx':['libreoffice','browser'],'txt':['libreoffice','browser'],'pptx':['libreoffice']}}
+            result['expectedConverters']=expect
+            result['ok']=(process.returncode==0 and result['noBundledOffice'] and (expect is None or used==wanted[expect]) and app.get('ok') is True and app.get('frozenWindows') is True
                           and set(checks)==expected and all(v is True for v in checks.values())
                           and app.get('remoteAcquisition') is False and (not block_network or result['outboundBlocked']))
     except Exception as exc:
@@ -105,5 +113,6 @@ if __name__=='__main__':
     parser.add_argument('--exe',required=True,type=Path)
     parser.add_argument('--report',required=True,type=Path)
     parser.add_argument('--block-network',action='store_true')
+    parser.add_argument('--expect',choices=('browser','libreoffice'),help='converters that must be found on this computer')
     args=parser.parse_args()
-    raise SystemExit(run(args.exe,args.report,args.block_network))
+    raise SystemExit(run(args.exe,args.report,args.block_network,args.expect))

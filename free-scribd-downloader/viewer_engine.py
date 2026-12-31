@@ -34,11 +34,16 @@ from documents import (MAX_SIZE, SCRIBD_PAGE, Unavailable, checked_url, fetch,
                        slideshare_host)
 from legacy_page_merge import merge_spooled_pages
 from catalogue_browser import _browser_paths
-from legacy_viewer import _ordinary_viewer_page, _read_pdf_stream_to_file
+from legacy_viewer import BrowserStalled, _ordinary_viewer_page, _read_pdf_stream_to_file
 
 MAX_PAGES=500
 BATCH=10
-PAGE_LOAD_SECONDS=45
+# Seconds to open the viewer, load ten pages, print one: first try, second, last.
+LIMITS=((60,45,60),(120,120,180),(180,120,300))
+# Statistics, payment and advertising scripts of the viewer. The pages do not use them.
+NOT_NEEDED=['*://'+host+'/*' for host in ('wa.scribd.com','connect.facebook.net','browser.sentry-cdn.com',
+    'www.datadoghq-browser-agent.com','js.stripe.com')]
+MAX_RESTARTS=12
 SLIDE_HOST='image.slidesharecdn.com'
 MAX_SLIDE_PIXELS=40_000_000
 
@@ -51,7 +56,7 @@ _STATE=r"""(() => {
   return {url:location.href,ready:document.readyState,challenge,
     refused:!!document.querySelector('.auto__embeds_unavailable'),
     pages:document.querySelectorAll('.outer_page').length,
-    managed:!!(window.docManager&&window.docManager.pages),
+    managed:window.docManager&&window.docManager.pages?Object.keys(window.docManager.pages).length:0,
     source:logo?logo.href:''};
 })()"""
 
@@ -130,8 +135,8 @@ def _evaluate(page,expression,seconds=5):
     return result.get('result',{}).get('value')
 
 
-def _wait_for_viewer(page,check,validate,seconds=30):
-    until=time.monotonic()+seconds
+def _wait_for_viewer(page,check,validate,seconds):
+    until=time.monotonic()+seconds;state=None
     while True:
         check()
         state=_evaluate(page,_STATE)
@@ -140,28 +145,30 @@ def _wait_for_viewer(page,check,validate,seconds=30):
             if (page.http_status or 0)>=400:raise Unavailable(f'Scribd viewer unavailable (HTTP {page.http_status}).')
             validate(state['url'])
             if state['refused']:raise Unavailable('Scribd does not display this document publicly (removed, private or restricted).')
-            if state['ready']=='complete' and state['pages'] and state['managed']:return state
-        if time.monotonic()>until:raise Unavailable('The Scribd document viewer did not load.')
+            # 'complete' would also wait for other companies' scripts and images.
+            if state['ready']!='loading' and state['pages'] and state['managed']>=state['pages']:return state
+        if time.monotonic()>until:
+            seen=f"{state['ready']}, {state['pages']} pages, HTTP {page.http_status or 'unknown'}" if isinstance(state,dict) else 'no page'
+            raise BrowserStalled(f'The Scribd document viewer did not load in {seconds} s ({seen}).')
         time.sleep(.2)
 
 
-def print_viewer_pages(url,validate,check,progress,*,browsers=None):
-    """Print each viewer page to one PDF sheet; return (pdf, count, source link)."""
-    browsers=_browser_paths() if browsers is None else browsers
-    if not browsers:raise Unavailable('Install Google Chrome or Microsoft Edge to export Scribd pages.')
-    with _ordinary_viewer_page(url,check,validate,browsers=browsers,seconds=1800) as (page,root):
-        state=_wait_for_viewer(page,check,validate)
+def _print_session(url,validate,check,progress,browser,folder,files,expected,open_seconds,load_seconds,print_seconds):
+    """Add the remaining pages to `files` with one browser; return (count, source)."""
+    with _ordinary_viewer_page(url,check,validate,browsers=[browser],seconds=1800,blocked=NOT_NEEDED) as (page,_):
+        state=_wait_for_viewer(page,check,validate,open_seconds)
         count=state['pages']
         if count>MAX_PAGES:raise Unavailable(f'Document has {count} pages; the limit is {MAX_PAGES}.')
+        if expected not in (None,count):raise Unavailable('The page count changed during export; nothing saved.')
+        progress(len(files),count)
         _evaluate(page,_PREPARE)
-        files=[];spooled=0
-        for start in range(0,count,BATCH):
+        for start in range(len(files),count,BATCH):
             numbers=list(range(start+1,min(count,start+BATCH)+1))
             check()
-            errors=_evaluate(page,f'{_LOAD}({json.dumps(numbers)},{PAGE_LOAD_SECONDS*1000})',PAGE_LOAD_SECONDS+15)
+            errors=_evaluate(page,f'{_LOAD}({json.dumps(numbers)},{load_seconds*1000})',load_seconds+15)
             if errors:
-                first=next(iter(errors))
-                raise Unavailable(f'Page {first} of {count} did not load ({errors[first]}); no incomplete PDF saved.')
+                first=next(iter(errors));text=f'Page {first} of {count} did not load ({errors[first]}); no incomplete PDF saved.'
+                raise (BrowserStalled if 'timed out' in errors[first] else Unavailable)(text)
             for number in numbers:
                 check()
                 size=_evaluate(page,f'{_ISOLATE}({number-1})')
@@ -170,15 +177,43 @@ def print_viewer_pages(url,validate,check,progress,*,browsers=None):
                 result=page.command('Page.printToPDF',{'printBackground':True,'scale':1,
                     'paperWidth':size['width']/96,'paperHeight':size['height']/96,
                     'marginTop':0,'marginBottom':0,'marginLeft':0,'marginRight':0,
-                    'preferCSSPageSize':True,'transferMode':'ReturnAsStream'},seconds=60)
-                path=root/f'page-{number:04d}.pdf'
+                    'preferCSSPageSize':True,'transferMode':'ReturnAsStream'},seconds=print_seconds)
+                path=folder/f'page-{number:04d}.pdf'
                 _read_pdf_stream_to_file(page,result.get('stream'),path,check)
-                spooled+=path.stat().st_size
-                if spooled>4*MAX_SIZE:raise Unavailable('Exported pages exceed the size limit.')
+                if sum(f.stat().st_size for f in files)+path.stat().st_size>4*MAX_SIZE:raise Unavailable('Exported pages exceed the size limit.')
                 files.append(path);progress(number,count)
             _evaluate(page,f'{_RELEASE}({json.dumps(numbers)})')
         if _evaluate(page,_STATE)['pages']!=count:raise Unavailable('The page count changed during export; nothing saved.')
-        return merge_spooled_pages(files,count,check),count,state['source']
+        return count,state['source']
+
+
+def print_viewer_pages(url,validate,check,progress,*,browsers=None):
+    """Print each viewer page to one PDF sheet; return (pdf, count, source link).
+
+    A browser can stop answering in the middle of a document. A new one then
+    continues with the first missing page, with another installed browser when
+    there is one, and with more time for each step.
+    """
+    browsers=_browser_paths() if browsers is None else browsers
+    if not browsers:raise Unavailable('Install Google Chrome or Microsoft Edge to export Scribd pages.')
+    with tempfile.TemporaryDirectory(prefix='fsd-pages-',ignore_cleanup_errors=True) as td:
+        files=[];count=None;failures=0
+        def counted(number,total):
+            nonlocal count
+            count=total;progress(number,total)
+        for _ in range(MAX_RESTARTS+1):
+            before=len(files)
+            try:
+                count,source=_print_session(url,validate,check,counted,browsers[(0,1,0)[failures]%len(browsers)],
+                    Path(td),files,count,*LIMITS[failures])
+                return merge_spooled_pages(files,count,check),count,source
+            except BrowserStalled as exc:
+                failures=1 if len(files)>before else failures+1
+                problem=exc
+                if failures==len(LIMITS):break
+        where=f'after page {len(files)} of {count}' if files else 'before the first page'
+        if count is None:raise Unavailable(f'{problem} Check the connection and try again.') from problem
+        raise Unavailable(f'The browser stopped responding {where}, also after a restart; no incomplete PDF saved. Try again, or close other programs first.') from problem
 
 
 def export_scribd(source,check,progress,*,browsers=None):

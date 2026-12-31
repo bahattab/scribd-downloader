@@ -1,4 +1,23 @@
-# Free Scribd Downloader • 0.7.0
+# Free Scribd Downloader • 0.7.1
+
+## الإصدار 0.7.1 — ملفّ تثبيت أصغر وتحويل بين الصيغ الأربع
+
+- **لم يعد LibreOffice داخل ملفّ التثبيت.** عند الترقية من 0.7.0 يُحذَف مجلّد `office` القديم الذي وضعه البرنامج.
+- **التحويل بين الصيغ:** يحوّل البرنامج كلًّا من PDF وDOCX وPPTX وTXT إلى الصيغ الثلاث الأخرى.
+
+| التحويل | المحوّل | ما يُحفَظ |
+|---|---|---|
+| DOCX أو TXT إلى PDF | Microsoft Word، ثمّ LibreOffice، ثمّ Edge أو Chrome | التخطيط مع Word وLibreOffice. مع المتصفّح تنسيق مبسَّط بلا رؤوس وتذييلات ومعادلات، ويظهر تنبيه بذلك |
+| PPTX إلى PDF | Microsoft PowerPoint، ثمّ LibreOffice | التخطيط. من دونهما تظهر رسالة توضّح المطلوب |
+| أيّ صيغة إلى TXT | البرنامج نفسه | النصّ والجداول بترتيب القراءة |
+| PDF أو PPTX إلى DOCX | البرنامج نفسه | النصّ فقط، مع فاصل بين الصفحات |
+| PDF إلى PPTX | البرنامج نفسه | شريحة لكلّ صفحة مصوّرة، والنصّ في شرائح قابلة للتحرير |
+| DOCX أو TXT إلى PPTX | البرنامج نفسه | النصّ، مع شريحة لكلّ عنوان رئيس |
+
+- إذا أخفق محوّل ينتقل البرنامج إلى التالي. لكلّ محوّل مهلة 90 ثانية، ويمكن إلغاء المهمّة أثناءه.
+- يرفض البرنامج ملفّات Office التي تحتوي على وحدات ماكرو أو موارد خارجيّة مرتبطة أو حقول DDE، ويعمل على نسخة مؤقّتة من الملفّ.
+- يُقرأ النصّ العربيّ في PDF بترتيبه الصحيح. قد يحتاج النصّ في الصفحات المعقّدة والنصوص كاملة التشكيل إلى مراجعة، وقد تزيد فيه مسافة أو تنقص.
+
 ## الإصدار 0.7.0 — عودة محرّك 0.5 وإصلاح البحث
 
 - **التنزيل من Scribd:** عاد محرّك الإصدار 0.5. يفتح البرنامج عارض المستند العامّ في متصفّح مؤقّت مخفيّ، ويحمّل الصفحات على دفعات من عشر، ثمّ يحفظها في PDF واحد يبقى نصّه قابلًا للتحديد. يعمل بمتصفّح Edge أو Chrome المثبَّت، ولا يحتاج إلى ChromeDriver.
@@ -82,15 +101,15 @@
 
 ### الحزمة المُثبّتة أو المحمولة (بعد اجتياز الاختبارات وإتاحتها)
 - ثبّت ملفّ Setup EXE من [صفحة الإصدارات](https://github.com/bahattab/scribd-downloader/releases)، أو فكّ ZIP المحمول وشغّل `FreeScribdDownloader.exe`.
-- يتضمّن بناء Windows x64 الجديد Python واعتمادياته، وLibreOffice 26.8.4.1 لتحويل DOCX وPPTX وTXT إلى PDF، وTesseract 5.5.0 مع العربيّة والإنجليزيّة لـ OCR. لا يحتاج المستخدم إلى تثبيت تلك المكوّنات أو تنزيلها وقت التشغيل. إذا فُقد المحرّك المُرفق في الحزمة، أعِد تثبيت الحزمة الكاملة.
+- يتضمّن بناء Windows x64 Python واعتمادياته، وTesseract 5.5.0 مع العربيّة والإنجليزيّة لـ OCR. لا يتضمّن LibreOffice ولا Microsoft Office؛ يستخدم البرنامج المثبَّت منهما على جهازك.
 - تُفتَح الواجهة عبر Microsoft Edge المثبَّت في ويندوز أو المتصفّح الافتراضيّ؛ المتصفّح نفسه ليس جزءًا من الحزمة. الاستيراد والتحويل محلّيان بلا إنترنت، لكن تنزيل ملفّ من الإنترنت والبحث العامّ يتطلّبان الاتصال به. تنطبق حدود الوصول العامّ المبيّنة أعلاه.
 - لا حاجة إلى إبقاء نافذة أوامر مفتوحة. يتوقّف المحرّك عند إغلاق آخر نافذة أو اختيار «خروج»، ويحفظ قائمة الانتظار. قد يستغرق إيقاف عمليات التحويل النشطة وقتًا إضافيًّا محدودًا. الحزمة غير موقَّعة Authenticode.
 
 ### تشغيل المصدر وبناء الحزمة (للمُطوِّرين فقط)
 1. ثبّت Python 3.12 من https://www.python.org/downloads/windows/، وInno Setup 6، و7-Zip، وGit.
-2. فكّ المصدر وشغّل `Setup-Windows.cmd` لتثبيت اعتماديات التطوير. شغّل `Build-Windows.cmd` لإعداد المحرّكات المُثبّتة في مجلّد البناء (عبر الإنترنت) وبناء الحزمة. لا يُثبّت السكربت LibreOffice على مستوى النظام.
-3. يمكن تشغيل المصدر بـ `Start-Windows.cmd`. يستخدم هذا الوضع المحرّكات المُعدّة في مجلّد البناء أو LibreOffice/Tesseract الموجودين محليًّا؛ لا تنطبق متطلّبات التطوير على مستخدم حزمة EXE.
-4. التحقّق الإلزاميّ عند البناء: يُفحَص SHA-256 لمثبّت LibreOffice الرسميّ وملفّات CRT المأخوذة منه، وتُحفَظ الرخصة والمصدر وملفّ جرد تجزئة الملفات. يُختبَر تحويل DOCX وPPTX وTXT فعليًّا وOCR باللغتين دون مصدر شبكيّ. يلزم تكرار الاختبار بعد تثبيت Setup EXE على ويندوز قبل النشر.
+2. فكّ المصدر وشغّل `Setup-Windows.cmd` لتثبيت اعتماديات التطوير. شغّل `Build-Windows.cmd` لإعداد محرّك OCR في مجلّد البناء (عبر الإنترنت) وبناء الحزمة.
+3. يمكن تشغيل المصدر بـ `Start-Windows.cmd`. يستخدم هذا الوضع محرّك OCR المُعدّ في مجلّد البناء أو Tesseract الموجود محليًّا؛ لا تنطبق متطلّبات التطوير على مستخدم حزمة EXE.
+4. التحقّق الإلزاميّ عند البناء: يُختبَر البرنامج المثبَّت على Windows من دون Office ولا LibreOffice، ثمّ بعد تثبيت LibreOffice، بلا مصدر شبكيّ، ويشمل ذلك التحويل بين PDF وDOCX وPPTX وTXT وOCR باللغتين. ويُختبَر الترقي من 0.7.0. لا يتوفّر Microsoft Office على خوادم الاختبار، فتُختبَر أوامره ببديل برمجيّ فقط.
 
 على Linux أو macOS: `sh Start-Unix.sh`. يمكن التشغيل من الطرفية بـ `python app.py --no-browser` واستخدام عنوان `127.0.0.1` المطبوع. لا يتطلّب البرنامج Node.js أو qBittorrent أو أيّ خدمة خارجية لتحويل المستندات.
 
@@ -101,7 +120,7 @@
 - 1–4 عمليات متزامنة؛ أولوية قابلة للتعديل، وتصفية، وتصنيف، وبحث وفرز، وتحديد متعدد.
 - إيقاف/استئناف/إلغاء، إعادة المحاولة يدويًّا، وإعادة تلقائية لأخطاء الشبكة (0–2). الاستئناف يعيد طلب الملف من أوّله ولا يعد باستئناف من البايت المُنقَطع؛ تُحفَظ الصيغ التي اكتملت بالفعل.
 - متابعة حجم الملفّ، البايتات المحمّلة، السرعة ومخطّط السرعة الفعليّة، والوقت المتبقّي عندما يُعرَف الحجم والسرعة؛ لا تُختلق قيم غير متاحة. النسبة تجمع 85% لنقل المصدر و15% للتحويل والحفظ.
-- حفظ PDF أو DOCX أو TXT أو مجموعة منها في المهمّة نفسها. PDF الأصليّ وDOCX الأصليّ يُحفَظان كما هما. التصدير إلى DOCX/TXT من PDF/PPTX هو استخراج نصّيّ، وليس إعادة بناء تنسيق الشرائح أو الصور. يتوفّر OCR محلّيّ اختياريّ لوضع صور الصفحات المُصرَّح بها. تحويل DOCX/PPTX/TXT إلى PDF يستخدم [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/) المُرفق في بناء Windows، مع الحفاظ على التخطيط بحسب قدرة محرّك التحويل. لا يتطلّب PDF الأصليّ LibreOffice.
+- حفظ PDF أو DOCX أو PPTX أو TXT أو مجموعة منها في المهمّة نفسها، من أيّ صيغة منها إلى غيرها. يُحفَظ الملفّ كما هو إذا كانت صيغته هي المطلوبة. انظر «التحويل بين الصيغ» أعلاه لما يُحفَظ وما لا يُحفَظ. يتوفّر OCR محلّيّ اختياريّ لوضع صور الصفحات المُصرَّح بها.
 - حدّ 50 MB لكلّ ملفّ و500 صفحة PDF؛ حدود لمحتوى Office المضغوط. لا يُستبدَل ملفّ موجود؛ يُضاف رقم عند تكرار الاسم. عند إخفاق بعض الصيغ يظهر «مكتمل جزئيًّا».
 - واجهة عربيّة وإنجليزية، ووضع فاتح وداكن، ولوحة تفاصيل، وسجلّ عمليّات، وفتح الملفّات ومجلّداتها، وتصدير قائمة المهام بصيغة JSON.
 
@@ -164,4 +183,4 @@ python tests/browser_smoke.py --screenshots qa
 
 The existing 0.5.0 repository was reviewed at commit `edd5ec3d7fe114e40246e77693d03964542950a5`. It provided a sequential desktop/web workflow, ephemeral jobs and PDF output. Version 0.6.4 is a self-contained successor with a Python scheduler and local browser-based desktop UI, preserving the project's Arabic filenames and safe duplicate handling. Versions 0.6.x dropped the embed rendering worker; 0.7.0 restores it in `viewer_engine.py`, driven over the DevTools protocol instead of Selenium. The app uses original branding and layout; the reference is [qBittorrent](https://github.com/qbittorrent/qBittorrent), not its BitTorrent engine or a replica of its interface.
 
-Windows package runtime: embedded Python, pypdf, python-docx, the adjacent pinned official LibreOffice conversion engine with its app-local CRT, and the adjacent pinned Tesseract runtime. The Windows GUI uses the OS Edge/default browser. Developer/source mode requires Python 3.10+ and local conversion/OCR tools; PyInstaller is build-only. Tests use original/generated fixtures, not protected content. The Windows release workflow gates publishing on a native executable self-test, browser smoke test, real HTTPS fixture download, and installed-app test. `tests/page_engine_live.py` searches Scribd and SlideShare in the installed app, downloads one complete document from each, and compares its pages with the count that the site reports. A release needs both to succeed, or, when the sites block GitHub's servers, the owner's recorded result for that version.
+Windows package runtime: embedded Python, pypdf, PDFium, python-docx, python-pptx, mammoth, pywin32 and the adjacent pinned Tesseract runtime. PDF conversion uses the computer's own Microsoft Office, LibreOffice or browser. The Windows GUI uses the OS Edge/default browser. Developer/source mode requires Python 3.10+ and local conversion/OCR tools; PyInstaller is build-only. Tests use original/generated fixtures, not protected content. The Windows release workflow gates publishing on a native executable self-test, browser smoke test, real HTTPS fixture download, and installed-app test. `tests/page_engine_live.py` searches Scribd and SlideShare in the installed app, downloads one complete document from each, and compares its pages with the count that the site reports. A release needs both to succeed, or, when the sites block GitHub's servers, the owner's recorded result for that version.

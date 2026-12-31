@@ -206,7 +206,7 @@ def run_test(args, scratch, out, report):
                     page.locator("#links").fill(
                         "https://example.org/qa-alpha.pdf\nhttps://example.org/qa-beta.pdf")
                     page.locator("#jobCategory").fill("Remote queue only")
-                    for fmt in ("pdf", "docx", "txt"):
+                    for fmt in ("pdf", "docx", "pptx", "txt"):
                         (page.locator(f"input[name=fmt][value={fmt}]").check()
                          if fmt == "pdf" else
                          page.locator(f"input[name=fmt][value={fmt}]").uncheck())
@@ -364,7 +364,7 @@ def run_test(args, scratch, out, report):
                     record("Explicit official edition preview, provenance and queue metadata verified")
                     page.locator("#add").click()
                     page.locator("#links").fill("https://www.scribd.com/document/807251946/1706-03762v1")
-                    for fmt in ("pdf","docx","txt"):
+                    for fmt in ("pdf","docx","pptx","txt"):
                         page.locator(f"input[name=fmt][value={fmt}]").check()
                     page.locator("#useOfficial").check()
                     expect(page.locator("#officialPreview")).to_be_visible()
@@ -393,7 +393,7 @@ def run_test(args, scratch, out, report):
                     found=find_job(pending['id'])
                     assert found["identityVerified"] and found["official"]["identifier"]=="1706.03762v1"
                     assert not found["official"]["exactScribdFile"] and found["official"]["identityBasis"]!="identifier_from_link"
-                    assert set(o["format"] for o in found["outputs"])=={"pdf","docx","txt"}
+                    assert set(o["format"] for o in found["outputs"])=={"pdf","docx","pptx","txt"}
                     for output in found["outputs"]:
                         assert Path(output["path"]).is_file() and Path(output["path"]).stat().st_size>0
                     expect(page.locator("[data-open=official]")).to_be_visible()

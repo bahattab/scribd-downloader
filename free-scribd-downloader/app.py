@@ -22,6 +22,7 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def respond(self,code,body,mime='application/json; charset=utf-8',headers=None):
+            self.discard_body()
             if not isinstance(body,bytes):body=json.dumps(body,ensure_ascii=False).encode()
             self.send_response(code);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             for k,v in (headers or {}).items():self.send_header(k,v)
@@ -48,9 +49,21 @@ def make_server(manager, port=0, runtime_secret=None, desktop_window=False):
             if self.headers.get('Transfer-Encoding'):raise ValueError('Chunked input is not accepted.')
             size=int(self.headers.get('Content-Length','0'))
             if not 0<size<=limit:raise ValueError('Invalid request size.')
+            self.body_seen=True
             data=self.rfile.read(size)
             if len(data)!=size:raise ValueError('Incomplete request.')
             return data
+        def discard_body(self):
+            """Read a small refused body: closing with unread data can cancel the reply on Windows."""
+            if self.command!='POST' or getattr(self,'body_seen',False):return
+            self.body_seen=True
+            try:
+                left=min(int(self.headers.get('Content-Length','0')),65536);self.connection.settimeout(1)
+                while left>0:
+                    data=self.rfile.read1(left)
+                    if not data:break
+                    left-=len(data)
+            except (OSError,ValueError):pass
         def extension_headers(self):
             origin=self.headers.get('Origin')
             if self.headers.get('Host')!=f'127.0.0.1:{self.server.server_port}' or not extension_origin(origin):
@@ -225,7 +238,10 @@ def self_test(report):
 
 def main():
     windowless=prepare_stdio()
-    ap=argparse.ArgumentParser();ap.add_argument('--data-dir',type=Path);ap.add_argument('--port',type=int,default=0);ap.add_argument('--no-browser',action='store_true');ap.add_argument('--self-test',type=Path,metavar='REPORT');ap.add_argument('--offline-self-test',type=Path,metavar='REPORT');args=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('--data-dir',type=Path);ap.add_argument('--port',type=int,default=0);ap.add_argument('--no-browser',action='store_true');ap.add_argument('--self-test',type=Path,metavar='REPORT');ap.add_argument('--offline-self-test',type=Path,metavar='REPORT');ap.add_argument('--office-worker',nargs=3,help=argparse.SUPPRESS);args=ap.parse_args()
+    if args.office_worker:
+        from converters import office_worker
+        return office_worker(*args.office_worker)
     if args.self_test:return self_test(args.self_test)
     if args.offline_self_test:
         from offline_self_test import run

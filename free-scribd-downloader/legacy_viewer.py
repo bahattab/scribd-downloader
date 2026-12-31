@@ -21,6 +21,10 @@ STREAM_CHUNK=64*1024
 MAX_WIRE=512*1024
 
 
+class BrowserStalled(Unavailable):
+    """The browser itself failed or stopped answering; a new one may work."""
+
+
 def viewer_document_url(value):
     url=normalize_input_url(value)
     p=urlsplit(url)
@@ -72,7 +76,7 @@ class _ViewerPageCDP(_PageCDP):
 
 
 @contextmanager
-def _ordinary_viewer_page(url,check,validate_url,*,browsers,seconds=90):
+def _ordinary_viewer_page(url,check,validate_url,*,browsers,seconds=90,blocked=()):
     """Yield (page, folder) for one page in an owned headless browser.
 
     The profile is new, temporary and signed out, and is deleted afterwards.
@@ -84,7 +88,9 @@ def _ordinary_viewer_page(url,check,validate_url,*,browsers,seconds=90):
             check()
             flags=({'creationflags':getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)|getattr(subprocess,'CREATE_NO_WINDOW',0)}
                    if os.name=='nt' else {'start_new_session':True})
-            proc=_start_owned_browser(_browser_args(browsers[0],profile,False),
+            # As in v0.5: a graphics driver must not be able to stop the export.
+            argv=_browser_args(browsers[0],profile,False);argv.insert(-1,'--disable-gpu')
+            proc=_start_owned_browser(argv,
                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
             startup=time.monotonic()+25;ws_url=None
             while ws_url is None and proc.poll() is None and time.monotonic()<startup:
@@ -94,12 +100,13 @@ def _ordinary_viewer_page(url,check,validate_url,*,browsers,seconds=90):
                     try:ws_url=_local_page_socket(port,.6)
                     except (OSError,http.client.HTTPException,ValueError):pass
                 if not ws_url:time.sleep(.15)
-            if not ws_url:raise Unavailable('The isolated browser could not start.')
+            if not ws_url:raise BrowserStalled('The isolated browser could not start.')
             with connect(ws_url,proxy=None,compression=None,max_size=MAX_WIRE,open_timeout=2,
                          close_timeout=.2,ping_interval=None) as ws:
-                page=_ViewerPageCDP(ws,deadline,validate_url)
+                page=_ViewerPageCDP(ws,deadline,validate_url);page.check=check
                 try:
                     page.command('Network.enable',seconds=2)
+                    if blocked:page.command('Network.setBlockedURLs',{'urls':list(blocked)},seconds=2)
                     nav=page.command('Page.navigate',{'url':url},seconds=30)
                     if nav.get('errorText'):raise Unavailable('The document viewer could not be opened ('+str(nav['errorText'])[:60]+').')
                     yield page,root
@@ -108,6 +115,8 @@ def _ordinary_viewer_page(url,check,validate_url,*,browsers,seconds=90):
                     except (TimeoutError,OSError,WebSocketException,_CDPError,ValueError):pass
         except (Interrupted,Unavailable):raise
         except (OSError,ValueError,TimeoutError,WebSocketException,_CDPError,subprocess.SubprocessError) as exc:
-            raise Unavailable('The isolated browser could not complete the export ('+(str(exc)[:120] or type(exc).__name__)+').') from exc
+            # A wrong page stays wrong; anything else can work in a new browser.
+            kind=Unavailable if isinstance(exc,ValueError) else BrowserStalled
+            raise kind('The isolated browser could not complete the export ('+(str(exc)[:120] or type(exc).__name__)+').') from exc
         finally:
             if proc is not None:_release_owned_browser(proc)
